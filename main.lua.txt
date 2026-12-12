@@ -1,1216 +1,1216 @@
-(function()local _=3ijz2a476ef;--[[
-    _1//_2 — _3 _4 HUD (_5 _6)
-    _7: _8 _9, _a _b, _c Mode (3-_d _e _f),
-              _g Choose (_h + _i _j-_k _l _m),
-              _n _o, _p _q, 5s _r _s _t, _u _v _w,
-              _x _y _z, _10 _3/_11 _12, _13 _14 _15.
+--[[
+    CYBER//VEX — Mobile Tactical HUD (Fixed Build)
+    Includes: Snap Aimbot, Skeleton ESP, YT Mode (3-finger swipe restore),
+              Team Choose (Auto + Manual multi-select teammate picker),
+              Optimise Lag, Live FPS, 5s Smooth Color Cycle, Crosshair Visual Styles,
+              Panel Size Presets, Safe Mobile/Touch Detection, and rivals_computer99 Exclusion.
 ]]
 
-_16 Players = _17:GetService(_18)
-_16 RunService = _17:GetService(_19)
-_16 UserInputService = _17:GetService(_1a)
-_16 Workspace = _17:GetService(_1b)
-_16 Lighting = _17:GetService(_1c)
-_16 TweenService = _17:GetService(_1d)
+local Players = game:GetService("Players")
+local RunService = game:GetService("RunService")
+local UserInputService = game:GetService("UserInputService")
+local Workspace = game:GetService("Workspace")
+local Lighting = game:GetService("Lighting")
+local TweenService = game:GetService("TweenService")
 
--- _1e _1f _1g _1h _13 _1i _1j _1k _1l
-_16 LocalPlayer = _1m._1h
-_1n _1o _1h _1p
-	_1m:GetPropertyChangedSignal(_1q):Wait()
-	LocalPlayer = _1m._1h
-_1r
+-- Wait safely for LocalPlayer and PlayerGui in executor environments
+local LocalPlayer = Players.LocalPlayer
+if not LocalPlayer then
+	Players:GetPropertyChangedSignal("LocalPlayer"):Wait()
+	LocalPlayer = Players.LocalPlayer
+end
 
-_16 Camera = _1s._1t
-_1n _1o _1u _1p
-	_1s:GetPropertyChangedSignal(_1v):Wait()
-	Camera = _1s._1t
-_1r
+local Camera = Workspace.CurrentCamera
+if not Camera then
+	Workspace:GetPropertyChangedSignal("CurrentCamera"):Wait()
+	Camera = Workspace.CurrentCamera
+end
 
--- _1w _1x _1y _1z/_20 _21 _22 _23 _24 _25 _26 _27 _28
-local _29 shouldBlockDesktop()
-	local _2a, blocked = pcall(function()
-		_16 isTouch = _2b._2c
-		_16 isMouse = _2b._2d
-		_16 isKeyboard = _2b._2e
-		return (_1o _2f) _13 _2g _13 _2h
-	_1r)
-	_2i _2a _13 _2j _26 _2k
-_1r
+-- Block only obvious desktop/PC clients without blocking mobile tablets or touch devices
+local function shouldBlockDesktop()
+	local ok, blocked = pcall(function()
+		local isTouch = UserInputService.TouchEnabled
+		local isMouse = UserInputService.MouseEnabled
+		local isKeyboard = UserInputService.KeyboardEnabled
+		return (not isTouch) and isMouse and isKeyboard
+	end)
+	return ok and blocked or false
+end
 
-_1n shouldBlockDesktop() _1p
-	warn(_2l)
-	_2i
-_1r
+if shouldBlockDesktop() then
+	warn("[CyberVEX] Desktop client detected; script stopped.")
+	return
+end
 
-_16 EXCLUDED_PLAYER_NAME = _2m
+local EXCLUDED_PLAYER_NAME = "rivals_computer99"
 
-_16 PANEL_SIZES = {
-	COMPACT = { w = 248, h = 236, label = _2n },
-	MED = { w = 285, h = 270, label = _2o },
-	LARGE = { w = 325, h = 305, label = _2p },
+local PANEL_SIZES = {
+	COMPACT = { w = 248, h = 236, label = "COMPACT" },
+	MED = { w = 285, h = 270, label = "MED" },
+	LARGE = { w = 325, h = 305, label = "LARGE" },
 }
-_16 PANEL_SIZE_ORDER = { _2q, _2r, _2s }
+local PANEL_SIZE_ORDER = { "COMPACT", "MED", "LARGE" }
 
-_16 CROSSHAIR_STYLES = { _2t, _2u, _2v, _2w, _2x }
+local CROSSHAIR_STYLES = { "OFF", "DOT", "CROSS", "RING", "T-SHAPE" }
 
-_16 PALETTES = {
-	{ accent = _2y.fromRGB(255, 45, 85), panel = _2y.fromRGB(20, 20, 28), active = _2y.fromRGB(52, 20, 32) },
-	{ accent = _2y.fromRGB(0, 215, 255), panel = _2y.fromRGB(16, 22, 30), active = _2y.fromRGB(18, 46, 62) },
-	{ accent = _2y.fromRGB(80, 255, 170), panel = _2y.fromRGB(16, 26, 22), active = _2y.fromRGB(18, 52, 38) },
-	{ accent = _2y.fromRGB(190, 95, 255), panel = _2y.fromRGB(22, 18, 30), active = _2y.fromRGB(46, 24, 62) },
+local PALETTES = {
+	{ accent = Color3.fromRGB(255, 45, 85), panel = Color3.fromRGB(20, 20, 28), active = Color3.fromRGB(52, 20, 32) },
+	{ accent = Color3.fromRGB(0, 215, 255), panel = Color3.fromRGB(16, 22, 30), active = Color3.fromRGB(18, 46, 62) },
+	{ accent = Color3.fromRGB(80, 255, 170), panel = Color3.fromRGB(16, 26, 22), active = Color3.fromRGB(18, 52, 38) },
+	{ accent = Color3.fromRGB(190, 95, 255), panel = Color3.fromRGB(22, 18, 30), active = Color3.fromRGB(46, 24, 62) },
 }
 
-_16 Config = {
-	Aimbot = _2k,
-	SkeletonESP = _2k,
-	YTMode = _2k,
-	TeamMode = _2z, -- _30 _26 _31
-	SelectedTeammates = {}, -- [_32._33] = _34
-	Optimised = _2k,
+local Config = {
+	Aimbot = false,
+	SkeletonESP = false,
+	YTMode = false,
+	TeamMode = "AUTO", -- "AUTO" or "MANUAL"
+	SelectedTeammates = {}, -- [player.Name] = true
+	Optimised = false,
 	CrosshairIndex = 1,
 	SizeIndex = 1,
 	PaletteIndex = 1,
 	FOV = 240,
-	TargetParts = { _35, _36 },
+	TargetParts = { "Head", "HumanoidRootPart" },
 }
 
-_16 BONE_PAIRS = {
-	{ _37, _38 },
-	{ _39, _3a },
-	{ _3b, _3c },
-	{ _3d, _3e },
-	{ _3f, _3g },
-	{ _3h, _3i },
-	{ _3j, _3k },
-	{ _3l, _3m },
-	{ _3n, _3o },
-	{ _3p, _3q },
+local BONE_PAIRS = {
+	{ "Head", "UpperTorso" },
+	{ "UpperTorso", "LowerTorso" },
+	{ "UpperTorso", "LeftUpperArm" },
+	{ "LeftUpperArm", "LeftLowerArm" },
+	{ "UpperTorso", "RightUpperArm" },
+	{ "RightUpperArm", "RightLowerArm" },
+	{ "LowerTorso", "LeftUpperLeg" },
+	{ "LeftUpperLeg", "LeftLowerLeg" },
+	{ "LowerTorso", "RightUpperLeg" },
+	{ "RightUpperLeg", "RightLowerLeg" },
 }
 
-_16 BLACK = _2y.fromRGB(12, 12, 17)
-_16 WHITE = _2y.fromRGB(245, 245, 255)
-_16 MUTED = _2y.fromRGB(145, 145, 165)
-_16 GREEN = _2y.fromRGB(80, 255, 170)
+local BLACK = Color3.fromRGB(12, 12, 17)
+local WHITE = Color3.fromRGB(245, 245, 255)
+local MUTED = Color3.fromRGB(145, 145, 165)
+local GREEN = Color3.fromRGB(80, 255, 170)
 
-_29 resolveGuiParent()
-	_1n typeof(_3r) == _3s _1p
-		_2a, hui = pcall(_3r)
-		_1n _2a _13 typeof(_3t) == _3u _1p
-			_2i _3t
-		_1r
-	_1r
-	local _3v, coreGui = pcall(function()
-		_2i _17:GetService(_3w)
-	_1r)
-	_1n _3v _13 typeof(_3x) == _3y _1p
-		_16 testOk = pcall(function()
-			_16 f = _3z.new(_40)
-			_41.Parent = _3x
-			_41:Destroy()
-		_1r)
-		_1n _42 _1p
-			_2i _3x
-		_1r
-	_1r
-	_2i _1h:WaitForChild(_43)
-_1r
+local function resolveGuiParent()
+	if typeof(gethui) == "function" then
+		local ok, hui = pcall(gethui)
+		if ok and typeof(hui) == "Instance" then
+			return hui
+		end
+	end
+	local okCore, coreGui = pcall(function()
+		return game:GetService("CoreGui")
+	end)
+	if okCore and typeof(coreGui) == "Instance" then
+		local testOk = pcall(function()
+			local f = Instance.new("Folder")
+			f.Parent = coreGui
+			f:Destroy()
+		end)
+		if testOk then
+			return coreGui
+		end
+	end
+	return LocalPlayer:WaitForChild("PlayerGui")
+end
 
-_16 guiParent = resolveGuiParent()
-_16 old = _44:FindFirstChild(_45)
-_1n _46 _1p
-	pcall(function() _46:Destroy() _1r)
-_1r
+local guiParent = resolveGuiParent()
+local old = guiParent:FindFirstChild("CyberVEX_Mobile")
+if old then
+	pcall(function() old:Destroy() end)
+end
 
-_16 connections = {}
-_16 skeletonLines = {}
-_16 styledStrokes = {}
-_16 styledPanels = {}
-_16 styledAccents = {}
-_16 styledActives = {}
-_16 savedVisualState = {}
-_16 cachedTargets = {}
-_16 activeTouches = {}
-_16 swipeThreePlusReached = _2k
-_16 swipeStartPositions = {}
-_16 lastScan = 0
+local connections = {}
+local skeletonLines = {}
+local styledStrokes = {}
+local styledPanels = {}
+local styledAccents = {}
+local styledActives = {}
+local savedVisualState = {}
+local cachedTargets = {}
+local activeTouches = {}
+local swipeThreePlusReached = false
+local swipeStartPositions = {}
+local lastScan = 0
 
-_29 track(_47)
-	_48.insert(_49, _47)
-	_2i _47
-_1r
+local function track(conn)
+	table.insert(connections, conn)
+	return conn
+end
 
-_29 make(_4a, _4b, _4c)
-	_16 obj = _3z.new(_4a)
-	_1g _4d, _4e _1j pairs(_4b _26 {}) _4f
-		_4g[_4d] = _4e
-	_1r
-	_4g.Parent = _4c
-	_2i _4g
-_1r
+local function make(className, props, parent)
+	local obj = Instance.new(className)
+	for k, v in pairs(props or {}) do
+		obj[k] = v
+	end
+	obj.Parent = parent
+	return obj
+end
 
-_29 addCorner(_4g, _4h)
-	_16 c = _3z.new(_4i)
-	_4j.CornerRadius = _4k.new(0, _4h _26 5)
-	_4j.Parent = _4g
-	_2i _4j
-_1r
+local function addCorner(obj, radius)
+	local c = Instance.new("UICorner")
+	c.CornerRadius = UDim.new(0, radius or 5)
+	c.Parent = obj
+	return c
+end
 
-_29 addStroke(_4g, _4l, _4m, _4n)
-	_16 s = _3z.new(_4o)
-	_4p.Color = _4l
-	_4p.Thickness = _4m _26 1
-	_4p.Parent = _4g
-	_1n _4n _1p
-		_48.insert(_4q, { stroke = _4p, role = _4n })
-	_1r
-	_2i _4p
-_1r
+local function addStroke(obj, color, thickness, role)
+	local s = Instance.new("UIStroke")
+	s.Color = color
+	s.Thickness = thickness or 1
+	s.Parent = obj
+	if role then
+		table.insert(styledStrokes, { stroke = s, role = role })
+	end
+	return s
+end
 
-_29 registerThemeObject(_4g, _4n)
-	_1n role == _4r _1p
-		_48.insert(_4s, _4g)
-	_4t role == _4u _1p
-		_48.insert(_4v, _4g)
-	_4t role == _4w _1p
-		_48.insert(_4x, _4g)
-	_1r
-_1r
+local function registerThemeObject(obj, role)
+	if role == "panel" then
+		table.insert(styledPanels, obj)
+	elseif role == "accent" then
+		table.insert(styledAccents, obj)
+	elseif role == "active" then
+		table.insert(styledActives, obj)
+	end
+end
 
-_29 isExcludedPlayer(_4y)
-	_1n _1o _4y _1p _2i _2k _1r
-	_2i _4z.lower(_4y._33) == _4z.lower(_50)
-		_26 _4z.lower(_4y._51) == _4z.lower(_50)
-_1r
+local function isExcludedPlayer(plr)
+	if not plr then return false end
+	return string.lower(plr.Name) == string.lower(EXCLUDED_PLAYER_NAME)
+		or string.lower(plr.DisplayName) == string.lower(EXCLUDED_PLAYER_NAME)
+end
 
-_29 isExcludedModel(_52)
-	_1n _1o _52 _1p _2i _2k _1r
-	_1n _4z.lower(_52._33) == _4z.lower(_50) _1p
-		_2i _34
-	_1r
-	_16 plr = _1m:GetPlayerFromCharacter(_52)
-	_2i isExcludedPlayer(_4y)
-_1r
+local function isExcludedModel(model)
+	if not model then return false end
+	if string.lower(model.Name) == string.lower(EXCLUDED_PLAYER_NAME) then
+		return true
+	end
+	local plr = Players:GetPlayerFromCharacter(model)
+	return isExcludedPlayer(plr)
+end
 
-_29 isEnemyModel(_52)
-	_1n isExcludedModel(_52) _1p
-		_2i _2k
-	_1r
+local function isEnemyModel(model)
+	if isExcludedModel(model) then
+		return false
+	end
 
-	_16 plr = _1m:GetPlayerFromCharacter(_52)
-	_1n _53.TeamMode == _54 _1p
-		_1n _4y _13 _53._55[_4y._33] _1p
-			_2i _2k
-		_1r
-		_2i _34
-	_1r
+	local plr = Players:GetPlayerFromCharacter(model)
+	if Config.TeamMode == "MANUAL" then
+		if plr and Config.SelectedTeammates[plr.Name] then
+			return false
+		end
+		return true
+	end
 
-	_1n _1o _4y _1p
-		_2i _34
-	_1r
-	_1n _1h._g _13 _4y._g _1p
-		_2i _4y._g ~= _1h._g
-	_1r
-	_2i _34
-_1r
+	if not plr then
+		return true
+	end
+	if LocalPlayer.Team and plr.Team then
+		return plr.Team ~= LocalPlayer.Team
+	end
+	return true
+end
 
-_29 scanTargets()
-	_16 list = {}
-	_16 myChar = _1h._56
+local function scanTargets()
+	local list = {}
+	local myChar = LocalPlayer.Character
 
-	_1g _57, _4g _1j ipairs(_1s:GetDescendants()) _4f
-		_1n _4g:IsA(_58) _13 _4g ~= _59 _13 _1o isExcludedModel(_4g) _1p
-			_16 hum = _4g:FindFirstChildOfClass(_5a)
-			_1n _5b _13 _5b._5c > 0 _13 isEnemyModel(_4g) _1p
-				_16 chosenPart = _5d
-				_1g _57, _5e _1j ipairs(_53._5f) _4f
-					_16 part = _4g:FindFirstChild(_5e)
-					_1n _5g _13 _5g:IsA(_5h) _1p
-						chosenPart = _5g
-						_5i
-					_1r
-				_1r
-				_1n _5j _1p
-					_48.insert(_5k, { model = _4g, part = _5j })
-				_1r
-			_1r
-		_1r
-	_1r
+	for _, obj in ipairs(Workspace:GetDescendants()) do
+		if obj:IsA("Model") and obj ~= myChar and not isExcludedModel(obj) then
+			local hum = obj:FindFirstChildOfClass("Humanoid")
+			if hum and hum.Health > 0 and isEnemyModel(obj) then
+				local chosenPart = nil
+				for _, partName in ipairs(Config.TargetParts) do
+					local part = obj:FindFirstChild(partName)
+					if part and part:IsA("BasePart") then
+						chosenPart = part
+						break
+					end
+				end
+				if chosenPart then
+					table.insert(list, { model = obj, part = chosenPart })
+				end
+			end
+		end
+	end
 
-	cachedTargets = _5k
-_1r
+	cachedTargets = list
+end
 
-_29 getClosestTarget()
-	_16 center = _5l.new(_1u._5m._5n * 0.5, _1u._5m._5o * 0.5)
-	_16 bestPart = _5d
-	_16 bestDist = _53._5p
+local function getClosestTarget()
+	local center = Vector2.new(Camera.ViewportSize.X * 0.5, Camera.ViewportSize.Y * 0.5)
+	local bestPart = nil
+	local bestDist = Config.FOV
 
-	_1g i = #_5q, 1, -1 _4f
-		_16 entry = _5q[_5r]
-		_16 part = _5s _13 _5s._5g
-		_1n _1o _5g _26 _1o _5g._5t _26 isExcludedModel(_5s._52) _1p
-			_48.remove(_5q, _5r)
-		_5u
-			local _5v, onScreen = _1u:WorldToViewportPoint(_5g._5w)
-			_1n _5x _13 _5v._5y > 0 _1p
-				_16 dist = (_5l.new(_5v._5n, _5v._5o) - _5z)._60
-				_1n _61 < _62 _1p
-					bestDist = _61
-					bestPart = _5g
-				_1r
-			_1r
-		_1r
-	_1r
+	for i = #cachedTargets, 1, -1 do
+		local entry = cachedTargets[i]
+		local part = entry and entry.part
+		if not part or not part.Parent or isExcludedModel(entry.model) then
+			table.remove(cachedTargets, i)
+		else
+			local screenPos, onScreen = Camera:WorldToViewportPoint(part.Position)
+			if onScreen and screenPos.Z > 0 then
+				local dist = (Vector2.new(screenPos.X, screenPos.Y) - center).Magnitude
+				if dist < bestDist then
+					bestDist = dist
+					bestPart = part
+				end
+			end
+		end
+	end
 
-	_2i _63
-_1r
+	return bestPart
+end
 
-_29 applyOptimisation(_64)
-	_53.Optimised = _64
+local function applyOptimisation(enabled)
+	Config.Optimised = enabled
 	pcall(function()
-		_1n _65 _1p
-			setfpscap(_64 _13 120 _26 60)
-		_1r
-	_1r)
+		if setfpscap then
+			setfpscap(enabled and 120 or 60)
+		end
+	end)
 
-	_1n _64 _1p
-		_1n _1o _66._67 _1p
-			_66.captured = _34
-			_66.globalShadows = _68._69
-			_66.brightness = _68._6a
-			_66.envDiffuse = _68._6b
-			_66.envSpecular = _68._6c
-			_66.waterWaveSize = _1s._6d._6e
-			_66.waterReflectance = _1s._6d._6f
-		_1r
+	if enabled then
+		if not savedVisualState.captured then
+			savedVisualState.captured = true
+			savedVisualState.globalShadows = Lighting.GlobalShadows
+			savedVisualState.brightness = Lighting.Brightness
+			savedVisualState.envDiffuse = Lighting.EnvironmentDiffuseScale
+			savedVisualState.envSpecular = Lighting.EnvironmentSpecularScale
+			savedVisualState.waterWaveSize = Workspace.Terrain.WaterWaveSize
+			savedVisualState.waterReflectance = Workspace.Terrain.WaterReflectance
+		end
 
 		pcall(function()
-			_68.GlobalShadows = _2k
-			_68.Brightness = 1.5
-			_68.EnvironmentDiffuseScale = 0
-			_68.EnvironmentSpecularScale = 0
-			_1s._6d.WaterWaveSize = 0
-			_1s._6d.WaterReflectance = 0
-		_1r)
+			Lighting.GlobalShadows = false
+			Lighting.Brightness = 1.5
+			Lighting.EnvironmentDiffuseScale = 0
+			Lighting.EnvironmentSpecularScale = 0
+			Workspace.Terrain.WaterWaveSize = 0
+			Workspace.Terrain.WaterReflectance = 0
+		end)
 
-		_1g _57, _4g _1j ipairs(_1s:GetDescendants()) _4f
-			_1n _4g:IsA(_6g) _26 _4g:IsA(_6h) _26 _4g:IsA(_6i) _26 _4g:IsA(_6j) _26 _4g:IsA(_6k) _1p
-				pcall(function() _4g.Enabled = _2k _1r)
-			_4t _4g:IsA(_6l) _26 _4g:IsA(_6m) _1p
-				pcall(function() _4g.Transparency = 1 _1r)
-			_4t _4g:IsA(_6n) _1p
-				pcall(function() _4g.Enabled = _2k _1r)
-			_1r
-		_1r
-	_4t _66._67 _1p
+		for _, obj in ipairs(Workspace:GetDescendants()) do
+			if obj:IsA("ParticleEmitter") or obj:IsA("Trail") or obj:IsA("Smoke") or obj:IsA("Fire") or obj:IsA("Sparkles") then
+				pcall(function() obj.Enabled = false end)
+			elseif obj:IsA("Decal") or obj:IsA("Texture") then
+				pcall(function() obj.Transparency = 1 end)
+			elseif obj:IsA("PostEffect") then
+				pcall(function() obj.Enabled = false end)
+			end
+		end
+	elseif savedVisualState.captured then
 		pcall(function()
-			_68.GlobalShadows = _66._6o
-			_68.Brightness = _66._6p
-			_68.EnvironmentDiffuseScale = _66._6q
-			_68.EnvironmentSpecularScale = _66._6r
-			_1s._6d.WaterWaveSize = _66._6s
-			_1s._6d.WaterReflectance = _66._6t
-		_1r)
-		_1g _57, _4g _1j ipairs(_1s:GetDescendants()) _4f
-			_1n _4g:IsA(_6u) _26 _4g:IsA(_6v) _26 _4g:IsA(_6w) _26 _4g:IsA(_6x) _26 _4g:IsA(_6y) _1p
-				pcall(function() _4g.Enabled = _34 _1r)
-			_4t _4g:IsA(_6z) _26 _4g:IsA(_70) _1p
-				pcall(function() _4g.Transparency = 0 _1r)
-			_4t _4g:IsA(_71) _1p
-				pcall(function() _4g.Enabled = _34 _1r)
-			_1r
-		_1r
-	_1r
-_1r
+			Lighting.GlobalShadows = savedVisualState.globalShadows
+			Lighting.Brightness = savedVisualState.brightness
+			Lighting.EnvironmentDiffuseScale = savedVisualState.envDiffuse
+			Lighting.EnvironmentSpecularScale = savedVisualState.envSpecular
+			Workspace.Terrain.WaterWaveSize = savedVisualState.waterWaveSize
+			Workspace.Terrain.WaterReflectance = savedVisualState.waterReflectance
+		end)
+		for _, obj in ipairs(Workspace:GetDescendants()) do
+			if obj:IsA("ParticleEmitter") or obj:IsA("Trail") or obj:IsA("Smoke") or obj:IsA("Fire") or obj:IsA("Sparkles") then
+				pcall(function() obj.Enabled = true end)
+			elseif obj:IsA("Decal") or obj:IsA("Texture") then
+				pcall(function() obj.Transparency = 0 end)
+			elseif obj:IsA("PostEffect") then
+				pcall(function() obj.Enabled = true end)
+			end
+		end
+	end
+end
 
-_16 gui = make(_72, {
-	Name = _73,
-	ResetOnSpawn = _2k,
-	IgnoreGuiInset = _34,
+local gui = make("ScreenGui", {
+	Name = "CyberVEX_Mobile",
+	ResetOnSpawn = false,
+	IgnoreGuiInset = true,
 	DisplayOrder = 50,
-}, _44)
+}, guiParent)
 
-_16 espLayer = make(_74, {
-	Name = _75,
-	Size = _76.fromScale(1, 1),
+local espLayer = make("Frame", {
+	Name = "SkeletonLayer",
+	Size = UDim2.fromScale(1, 1),
 	BackgroundTransparency = 1,
 	BorderSizePixel = 0,
 	ZIndex = 1,
-}, _77)
+}, gui)
 
--- _v _u Overlay (_78 _79)
-_16 crosshairFrame = make(_7a, {
-	Name = _7b,
-	Size = _76.fromOffset(44, 44),
-	Position = _76.new(0.5, -22, 0.5, -22),
+-- Visual Crosshair Overlay (Center Screen)
+local crosshairFrame = make("Frame", {
+	Name = "CrosshairOverlay",
+	Size = UDim2.fromOffset(44, 44),
+	Position = UDim2.new(0.5, -22, 0.5, -22),
 	BackgroundTransparency = 1,
-	Visible = _2k,
+	Visible = false,
 	ZIndex = 4,
-}, _77)
+}, gui)
 
-_16 chDot = make(_7c, {
-	Size = _76.fromOffset(4, 4),
-	Position = _76.new(0.5, -2, 0.5, -2),
-	BackgroundColor3 = _7d,
+local chDot = make("Frame", {
+	Size = UDim2.fromOffset(4, 4),
+	Position = UDim2.new(0.5, -2, 0.5, -2),
+	BackgroundColor3 = GREEN,
 	BorderSizePixel = 0,
-	Visible = _2k,
+	Visible = false,
 	ZIndex = 5,
-}, _7e)
-addCorner(_7f, 99)
+}, crosshairFrame)
+addCorner(chDot, 99)
 
-_16 chTop = make(_7g, {
-	Size = _76.fromOffset(2, 10),
-	Position = _76.new(0.5, -1, 0.5, -16),
-	BackgroundColor3 = _7d,
+local chTop = make("Frame", {
+	Size = UDim2.fromOffset(2, 10),
+	Position = UDim2.new(0.5, -1, 0.5, -16),
+	BackgroundColor3 = GREEN,
 	BorderSizePixel = 0,
-	Visible = _2k,
+	Visible = false,
 	ZIndex = 5,
-}, _7e)
+}, crosshairFrame)
 
-_16 chBottom = make(_7h, {
-	Size = _76.fromOffset(2, 10),
-	Position = _76.new(0.5, -1, 0.5, 6),
-	BackgroundColor3 = _7d,
+local chBottom = make("Frame", {
+	Size = UDim2.fromOffset(2, 10),
+	Position = UDim2.new(0.5, -1, 0.5, 6),
+	BackgroundColor3 = GREEN,
 	BorderSizePixel = 0,
-	Visible = _2k,
+	Visible = false,
 	ZIndex = 5,
-}, _7e)
+}, crosshairFrame)
 
-_16 chLeft = make(_7i, {
-	Size = _76.fromOffset(10, 2),
-	Position = _76.new(0.5, -16, 0.5, -1),
-	BackgroundColor3 = _7d,
+local chLeft = make("Frame", {
+	Size = UDim2.fromOffset(10, 2),
+	Position = UDim2.new(0.5, -16, 0.5, -1),
+	BackgroundColor3 = GREEN,
 	BorderSizePixel = 0,
-	Visible = _2k,
+	Visible = false,
 	ZIndex = 5,
-}, _7e)
+}, crosshairFrame)
 
-_16 chRight = make(_7j, {
-	Size = _76.fromOffset(10, 2),
-	Position = _76.new(0.5, 6, 0.5, -1),
-	BackgroundColor3 = _7d,
+local chRight = make("Frame", {
+	Size = UDim2.fromOffset(10, 2),
+	Position = UDim2.new(0.5, 6, 0.5, -1),
+	BackgroundColor3 = GREEN,
 	BorderSizePixel = 0,
-	Visible = _2k,
+	Visible = false,
 	ZIndex = 5,
-}, _7e)
+}, crosshairFrame)
 
-_16 chRing = make(_7k, {
-	Size = _76.fromOffset(22, 22),
-	Position = _76.new(0.5, -11, 0.5, -11),
+local chRing = make("Frame", {
+	Size = UDim2.fromOffset(22, 22),
+	Position = UDim2.new(0.5, -11, 0.5, -11),
 	BackgroundTransparency = 1,
-	Visible = _2k,
+	Visible = false,
 	ZIndex = 5,
-}, _7e)
-addCorner(_7l, 99)
-addStroke(_7l, _7d, 1.5, _5d)
+}, crosshairFrame)
+addCorner(chRing, 99)
+addStroke(chRing, GREEN, 1.5, nil)
 
-_29 applyCrosshairVisual()
-	_16 style = _7m[_53._7n] _26 _7o
-	_1n _53._7p _26 style == _7q _1p
-		_7e.Visible = _2k
-		_2i
-	_1r
+local function applyCrosshairVisual()
+	local style = CROSSHAIR_STYLES[Config.CrosshairIndex] or "OFF"
+	if Config.YTMode or style == "OFF" then
+		crosshairFrame.Visible = false
+		return
+	end
 
-	_7e.Visible = _34
-	_7f.Visible = (style == _7r _26 style == _7s _26 style == _7t)
-	_7u.Visible = (style == _7v)
-	_7w.Visible = (style == _7x _26 style == _7y)
-	_7z.Visible = (style == _80 _26 style == _81)
-	_82.Visible = (style == _83 _26 style == _84)
-	_7l.Visible = (style == _85)
-_1r
+	crosshairFrame.Visible = true
+	chDot.Visible = (style == "DOT" or style == "CROSS" or style == "RING")
+	chTop.Visible = (style == "CROSS")
+	chBottom.Visible = (style == "CROSS" or style == "T-SHAPE")
+	chLeft.Visible = (style == "CROSS" or style == "T-SHAPE")
+	chRight.Visible = (style == "CROSS" or style == "T-SHAPE")
+	chRing.Visible = (style == "RING")
+end
 
--- _u _86 _87 _88
-_16 previewModal = make(_89, {
-	Name = _8a,
-	Size = _76.fromOffset(210, 152),
-	Position = _76.new(0.5, -105, 0.5, -76),
-	BackgroundColor3 = _8b,
+-- Crosshair Preview Picker Modal
+local previewModal = make("Frame", {
+	Name = "CrosshairPreviewBox",
+	Size = UDim2.fromOffset(210, 152),
+	Position = UDim2.new(0.5, -105, 0.5, -76),
+	BackgroundColor3 = BLACK,
 	BorderSizePixel = 0,
-	Visible = _2k,
+	Visible = false,
 	ZIndex = 20,
-}, _77)
-addCorner(_8c, 7)
-addStroke(_8c, _8d[1]._8e, 1.3, _8f)
-registerThemeObject(_8c, _8g)
+}, gui)
+addCorner(previewModal, 7)
+addStroke(previewModal, PALETTES[1].accent, 1.3, "accent")
+registerThemeObject(previewModal, "panel")
 
-make(_8h, {
-	Size = _76.new(1, -28, 0, 24),
-	Position = _76.fromOffset(6, 0),
+make("TextLabel", {
+	Size = UDim2.new(1, -28, 0, 24),
+	Position = UDim2.fromOffset(6, 0),
 	BackgroundTransparency = 1,
-	Text = _8i,
-	TextColor3 = _8j,
-	Font = _8k._8l._8m,
+	Text = "CROSSHAIRS",
+	TextColor3 = WHITE,
+	Font = Enum.Font.Code,
 	TextSize = 10,
-	TextXAlignment = _8k._8n._8o,
+	TextXAlignment = Enum.TextXAlignment.Left,
 	ZIndex = 21,
-}, _8c)
+}, previewModal)
 
-_16 closePreviewBtn = make(_8p, {
-	Size = _76.fromOffset(20, 18),
-	Position = _76.new(1, -23, 0, 3),
-	BackgroundColor3 = _8d[1]._8q,
-	Text = _8r,
-	TextColor3 = _8d[1]._8e,
-	Font = _8k._8l._8m,
+local closePreviewBtn = make("TextButton", {
+	Size = UDim2.fromOffset(20, 18),
+	Position = UDim2.new(1, -23, 0, 3),
+	BackgroundColor3 = PALETTES[1].panel,
+	Text = "x",
+	TextColor3 = PALETTES[1].accent,
+	Font = Enum.Font.Code,
 	TextSize = 10,
 	ZIndex = 21,
-}, _8c)
-addCorner(_8s, 4)
-addStroke(_8s, _8d[1]._8e, 1, _8t)
+}, previewModal)
+addCorner(closePreviewBtn, 4)
+addStroke(closePreviewBtn, PALETTES[1].accent, 1, "accent")
 
-_16 previewGrid = make(_8u, {
-	Size = _76.new(1, -12, 1, -30),
-	Position = _76.fromOffset(6, 26),
+local previewGrid = make("Frame", {
+	Size = UDim2.new(1, -12, 1, -30),
+	Position = UDim2.fromOffset(6, 26),
 	BackgroundTransparency = 1,
 	ZIndex = 21,
-}, _8c)
+}, previewModal)
 
-make(_8v, {
-	CellSize = _76.fromOffset(62, 54),
-	CellPadding = _76.fromOffset(5, 5),
+make("UIGridLayout", {
+	CellSize = UDim2.fromOffset(62, 54),
+	CellPadding = UDim2.fromOffset(5, 5),
 	FillDirectionMaxCells = 3,
-	SortOrder = _8k._8w._8x,
-}, _8y)
+	SortOrder = Enum.SortOrder.LayoutOrder,
+}, previewGrid)
 
-_29 buildCrosshairPreviewCards()
-	_1g _57, _8z _1j ipairs(_8y:GetChildren()) _4f
-		_1n _8z:IsA(_90) _1p
-			_8z:Destroy()
-		_1r
-	_1r
+local function buildCrosshairPreviewCards()
+	for _, child in ipairs(previewGrid:GetChildren()) do
+		if child:IsA("TextButton") then
+			child:Destroy()
+		end
+	end
 
-	_1g _91, _92 _1j ipairs(_7m) _4f
-		_16 selected = (_53.CrosshairIndex == _91)
-		_16 card = make(_93, {
-			Size = _76.fromOffset(62, 54),
-			BackgroundColor3 = _94 _13 _8d[_53._95]._96 _26 _8d[_53._95]._8q,
+	for idx, styleName in ipairs(CROSSHAIR_STYLES) do
+		local selected = (Config.CrosshairIndex == idx)
+		local card = make("TextButton", {
+			Size = UDim2.fromOffset(62, 54),
+			BackgroundColor3 = selected and PALETTES[Config.PaletteIndex].active or PALETTES[Config.PaletteIndex].panel,
 			Text = "",
-			AutoButtonColor = _2k,
+			AutoButtonColor = false,
 			ZIndex = 22,
-		}, _8y)
-		addCorner(_97, 5)
-		addStroke(_97, _94 _13 _7d _26 _8d[_53._95]._8e, _94 _13 1.5 _26 1, _94 _13 _5d _26 _98)
+		}, previewGrid)
+		addCorner(card, 5)
+		addStroke(card, selected and GREEN or PALETTES[Config.PaletteIndex].accent, selected and 1.5 or 1, selected and nil or "accent")
 
-		_16 artBox = make(_99, {
-			Size = _76.new(1, 0, 0, 34),
-			Position = _76.fromOffset(0, 2),
+		local artBox = make("Frame", {
+			Size = UDim2.new(1, 0, 0, 34),
+			Position = UDim2.fromOffset(0, 2),
 			BackgroundTransparency = 1,
 			ZIndex = 23,
-		}, _97)
+		}, card)
 
-		_1n styleName == _9a _26 styleName == _9b _26 styleName == _9c _1p
-			_16 d = make(_9d, {
-				Size = _76.fromOffset(4, 4),
-				Position = _76.new(0.5, -2, 0.5, -2),
-				BackgroundColor3 = _7d,
+		if styleName == "DOT" or styleName == "CROSS" or styleName == "RING" then
+			local d = make("Frame", {
+				Size = UDim2.fromOffset(4, 4),
+				Position = UDim2.new(0.5, -2, 0.5, -2),
+				BackgroundColor3 = GREEN,
 				BorderSizePixel = 0,
 				ZIndex = 24,
-			}, _9e)
-			addCorner(_9f, 99)
-		_1r
-		_1n styleName == _9g _1p
-			make(_9h, { Size = _76.fromOffset(2, 7), Position = _76.new(0.5, -1, 0.5, -11), BackgroundColor3 = _7d, BorderSizePixel = 0, ZIndex = 24 }, _9e)
-			make(_9i, { Size = _76.fromOffset(2, 7), Position = _76.new(0.5, -1, 0.5, 4), BackgroundColor3 = _7d, BorderSizePixel = 0, ZIndex = 24 }, _9e)
-			make(_9j, { Size = _76.fromOffset(7, 2), Position = _76.new(0.5, -11, 0.5, -1), BackgroundColor3 = _7d, BorderSizePixel = 0, ZIndex = 24 }, _9e)
-			make(_9k, { Size = _76.fromOffset(7, 2), Position = _76.new(0.5, 4, 0.5, -1), BackgroundColor3 = _7d, BorderSizePixel = 0, ZIndex = 24 }, _9e)
-		_4t styleName == _9l _1p
-			make(_9m, { Size = _76.fromOffset(2, 7), Position = _76.new(0.5, -1, 0.5, 3), BackgroundColor3 = _7d, BorderSizePixel = 0, ZIndex = 24 }, _9e)
-			make(_9n, { Size = _76.fromOffset(7, 2), Position = _76.new(0.5, -10, 0.5, -1), BackgroundColor3 = _7d, BorderSizePixel = 0, ZIndex = 24 }, _9e)
-			make(_9o, { Size = _76.fromOffset(7, 2), Position = _76.new(0.5, 3, 0.5, -1), BackgroundColor3 = _7d, BorderSizePixel = 0, ZIndex = 24 }, _9e)
-		_4t styleName == _9p _1p
-			_16 r = make(_9q, {
-				Size = _76.fromOffset(16, 16),
-				Position = _76.new(0.5, -8, 0.5, -8),
+			}, artBox)
+			addCorner(d, 99)
+		end
+		if styleName == "CROSS" then
+			make("Frame", { Size = UDim2.fromOffset(2, 7), Position = UDim2.new(0.5, -1, 0.5, -11), BackgroundColor3 = GREEN, BorderSizePixel = 0, ZIndex = 24 }, artBox)
+			make("Frame", { Size = UDim2.fromOffset(2, 7), Position = UDim2.new(0.5, -1, 0.5, 4), BackgroundColor3 = GREEN, BorderSizePixel = 0, ZIndex = 24 }, artBox)
+			make("Frame", { Size = UDim2.fromOffset(7, 2), Position = UDim2.new(0.5, -11, 0.5, -1), BackgroundColor3 = GREEN, BorderSizePixel = 0, ZIndex = 24 }, artBox)
+			make("Frame", { Size = UDim2.fromOffset(7, 2), Position = UDim2.new(0.5, 4, 0.5, -1), BackgroundColor3 = GREEN, BorderSizePixel = 0, ZIndex = 24 }, artBox)
+		elseif styleName == "T-SHAPE" then
+			make("Frame", { Size = UDim2.fromOffset(2, 7), Position = UDim2.new(0.5, -1, 0.5, 3), BackgroundColor3 = GREEN, BorderSizePixel = 0, ZIndex = 24 }, artBox)
+			make("Frame", { Size = UDim2.fromOffset(7, 2), Position = UDim2.new(0.5, -10, 0.5, -1), BackgroundColor3 = GREEN, BorderSizePixel = 0, ZIndex = 24 }, artBox)
+			make("Frame", { Size = UDim2.fromOffset(7, 2), Position = UDim2.new(0.5, 3, 0.5, -1), BackgroundColor3 = GREEN, BorderSizePixel = 0, ZIndex = 24 }, artBox)
+		elseif styleName == "RING" then
+			local r = make("Frame", {
+				Size = UDim2.fromOffset(16, 16),
+				Position = UDim2.new(0.5, -8, 0.5, -8),
 				BackgroundTransparency = 1,
 				ZIndex = 24,
-			}, _9e)
-			addCorner(_9r, 99)
-			addStroke(_9r, _7d, 1.3, _5d)
-		_1r
+			}, artBox)
+			addCorner(r, 99)
+			addStroke(r, GREEN, 1.3, nil)
+		end
 
-		make(_9s, {
-			Size = _76.new(1, 0, 0, 14),
-			Position = _76.new(0, 0, 1, -15),
+		make("TextLabel", {
+			Size = UDim2.new(1, 0, 0, 14),
+			Position = UDim2.new(0, 0, 1, -15),
 			BackgroundTransparency = 1,
-			Text = _92,
-			TextColor3 = _94 _13 _7d _26 _8j,
-			Font = _8k._8l._8m,
+			Text = styleName,
+			TextColor3 = selected and GREEN or WHITE,
+			Font = Enum.Font.Code,
 			TextSize = 8,
 			ZIndex = 23,
-		}, _97)
+		}, card)
 
-		track(_97._9t:Connect(function()
-			_53.CrosshairIndex = _91
+		track(card.Activated:Connect(function()
+			Config.CrosshairIndex = idx
 			applyCrosshairVisual()
 			buildCrosshairPreviewCards()
-		_1r))
-	_1r
-_1r
+		end))
+	end
+end
 
-track(_8s._9t:Connect(function()
-	_8c.Visible = _2k
-_1r))
+track(closePreviewBtn.Activated:Connect(function()
+	previewModal.Visible = false
+end))
 
-_29 hideAllSkeletons()
-	_1g _57, _9u _1j ipairs(_9v) _4f
-		_9u.Visible = _2k
-	_1r
-_1r
+local function hideAllSkeletons()
+	for _, line in ipairs(skeletonLines) do
+		line.Visible = false
+	end
+end
 
-_29 getSkeletonLine(_9w)
-	_16 line = _9v[_9w]
-	_1n _1o _9u _1p
-		line = make(_9x, {
-			BackgroundColor3 = _8d[_53._95]._8e,
+local function getSkeletonLine(index)
+	local line = skeletonLines[index]
+	if not line then
+		line = make("Frame", {
+			BackgroundColor3 = PALETTES[Config.PaletteIndex].accent,
 			BorderSizePixel = 0,
-			AnchorPoint = _5l.new(0.5, 0.5),
+			AnchorPoint = Vector2.new(0.5, 0.5),
 			ZIndex = 2,
-		}, _9y)
-		registerThemeObject(_9u, _9z)
-		_9v[_9w] = _9u
-	_1r
-	_2i _9u
-_1r
+		}, espLayer)
+		registerThemeObject(line, "accent")
+		skeletonLines[index] = line
+	end
+	return line
+end
 
-_29 renderSkeletonESP()
-	_1n _1o _53._a0 _26 _53._7p _1p
+local function renderSkeletonESP()
+	if not Config.SkeletonESP or Config.YTMode then
 		hideAllSkeletons()
-		_2i
-	_1r
+		return
+	end
 
-	_16 lineIndex = 0
-	_1g _57, _5s _1j ipairs(_5q) _4f
-		_16 model = _5s._52
-		_1n _52 _13 _52._5t _13 _1o isExcludedModel(_52) _1p
-			_1g _57, _a1 _1j ipairs(_a2) _4f
-				_16 pA = _52:FindFirstChild(_a1[1])
-				_16 pB = _52:FindFirstChild(_a1[2])
-				_1n _a3 _13 _a4 _13 _a3:IsA(_a5) _13 _a4:IsA(_a6) _1p
-					local _a7, visA = _1u:WorldToViewportPoint(_a3._5w)
-					local _a8, visB = _1u:WorldToViewportPoint(_a4._5w)
-					_1n _a9 _13 _aa _13 _a7._5y > 0 _13 _a8._5y > 0 _1p
-						_16 a2 = _5l.new(_a7._5n, _a7._5o)
-						_16 b2 = _5l.new(_a8._5n, _a8._5o)
-						_16 diff = _ab - _ac
-						_16 length = _ad._60
-						_1n _ae > 2 _13 _ae < 400 _1p
-							_af += 1
-							_16 line = getSkeletonLine(_af)
-							_16 mid = (_ac + _ab) * 0.5
-							_9u.Position = _76.fromOffset(_ag._5n, _ag._5o)
-							_9u.Size = _76.fromOffset(_ae, 2)
-							_9u.Rotation = _ah.deg(_ah.atan2(_ad._5o, _ad._5n))
-							_9u.Visible = _34
-						_1r
-					_1r
-				_1r
-			_1r
-		_1r
-	_1r
+	local lineIndex = 0
+	for _, entry in ipairs(cachedTargets) do
+		local model = entry.model
+		if model and model.Parent and not isExcludedModel(model) then
+			for _, pair in ipairs(BONE_PAIRS) do
+				local pA = model:FindFirstChild(pair[1])
+				local pB = model:FindFirstChild(pair[2])
+				if pA and pB and pA:IsA("BasePart") and pB:IsA("BasePart") then
+					local posA, visA = Camera:WorldToViewportPoint(pA.Position)
+					local posB, visB = Camera:WorldToViewportPoint(pB.Position)
+					if visA and visB and posA.Z > 0 and posB.Z > 0 then
+						local a2 = Vector2.new(posA.X, posA.Y)
+						local b2 = Vector2.new(posB.X, posB.Y)
+						local diff = b2 - a2
+						local length = diff.Magnitude
+						if length > 2 and length < 400 then
+							lineIndex += 1
+							local line = getSkeletonLine(lineIndex)
+							local mid = (a2 + b2) * 0.5
+							line.Position = UDim2.fromOffset(mid.X, mid.Y)
+							line.Size = UDim2.fromOffset(length, 2)
+							line.Rotation = math.deg(math.atan2(diff.Y, diff.X))
+							line.Visible = true
+						end
+					end
+				end
+			end
+		end
+	end
 
-	_1g i = _af + 1, #_9v _4f
-		_9v[_5r].Visible = _2k
-	_1r
-_1r
+	for i = lineIndex + 1, #skeletonLines do
+		skeletonLines[i].Visible = false
+	end
+end
 
--- _8o-_ai _j-_k _l _m
-_16 pickerPanel = make(_aj, {
-	Name = _ak,
-	Size = _76.fromOffset(165, 210),
-	Position = _76.new(0, 10, 0.5, -105),
-	BackgroundColor3 = _8b,
+-- Left-side multi-select teammate picker
+local pickerPanel = make("Frame", {
+	Name = "TeamPickerLeft",
+	Size = UDim2.fromOffset(165, 210),
+	Position = UDim2.new(0, 10, 0.5, -105),
+	BackgroundColor3 = BLACK,
 	BorderSizePixel = 0,
-	ClipsDescendants = _34,
-	Visible = _2k,
+	ClipsDescendants = true,
+	Visible = false,
 	ZIndex = 12,
-}, _77)
-addCorner(_al, 7)
-addStroke(_al, _8d[1]._8e, 1.2, _am)
+}, gui)
+addCorner(pickerPanel, 7)
+addStroke(pickerPanel, PALETTES[1].accent, 1.2, "accent")
 
-_16 pickerHeader = make(_an, {
-	Size = _76.new(1, 0, 0, 26),
-	BackgroundColor3 = _8d[1]._8q,
+local pickerHeader = make("Frame", {
+	Size = UDim2.new(1, 0, 0, 26),
+	BackgroundColor3 = PALETTES[1].panel,
 	BorderSizePixel = 0,
 	ZIndex = 13,
-}, _al)
-registerThemeObject(_ao, _ap)
+}, pickerPanel)
+registerThemeObject(pickerHeader, "panel")
 
-_16 pickerTitle = make(_aq, {
-	Size = _76.new(1, -28, 1, 0),
-	Position = _76.fromOffset(6, 0),
+local pickerTitle = make("TextLabel", {
+	Size = UDim2.new(1, -28, 1, 0),
+	Position = UDim2.fromOffset(6, 0),
 	BackgroundTransparency = 1,
-	Text = _ar,
-	TextColor3 = _8d[1]._8e,
-	Font = _8k._8l._8m,
+	Text = "TEAMMATES",
+	TextColor3 = PALETTES[1].accent,
+	Font = Enum.Font.Code,
 	TextSize = 11,
-	TextXAlignment = _8k._8n._8o,
+	TextXAlignment = Enum.TextXAlignment.Left,
 	ZIndex = 13,
-}, _ao)
-registerThemeObject(_as, _at)
+}, pickerHeader)
+registerThemeObject(pickerTitle, "accent")
 
-_16 closePickerBtn = make(_au, {
-	Size = _76.fromOffset(20, 20),
-	Position = _76.new(1, -23, 0, 3),
-	BackgroundColor3 = _8b,
-	Text = _av,
-	TextColor3 = _8d[1]._8e,
-	Font = _8k._8l._8m,
+local closePickerBtn = make("TextButton", {
+	Size = UDim2.fromOffset(20, 20),
+	Position = UDim2.new(1, -23, 0, 3),
+	BackgroundColor3 = BLACK,
+	Text = "x",
+	TextColor3 = PALETTES[1].accent,
+	Font = Enum.Font.Code,
 	TextSize = 11,
 	ZIndex = 13,
-}, _ao)
-addCorner(_aw, 4)
-addStroke(_aw, _8d[1]._8e, 1, _ax)
-registerThemeObject(_aw, _ay)
+}, pickerHeader)
+addCorner(closePickerBtn, 4)
+addStroke(closePickerBtn, PALETTES[1].accent, 1, "accent")
+registerThemeObject(closePickerBtn, "accent")
 
-_16 pickerScroll = make(_az, {
-	Size = _76.new(1, -8, 1, -32),
-	Position = _76.fromOffset(4, 29),
+local pickerScroll = make("ScrollingFrame", {
+	Size = UDim2.new(1, -8, 1, -32),
+	Position = UDim2.fromOffset(4, 29),
 	BackgroundTransparency = 1,
 	BorderSizePixel = 0,
 	ScrollBarThickness = 2,
-	CanvasSize = _76.new(0, 0, 0, 0),
-	AutomaticCanvasSize = _8k._b0._5o,
+	CanvasSize = UDim2.new(0, 0, 0, 0),
+	AutomaticCanvasSize = Enum.AutomaticSize.Y,
 	ZIndex = 13,
-}, _al)
+}, pickerPanel)
 
-make(_b1, {
-	Padding = _4k.new(0, 4),
-	SortOrder = _8k._8w._8x,
-}, _b2)
+make("UIListLayout", {
+	Padding = UDim.new(0, 4),
+	SortOrder = Enum.SortOrder.LayoutOrder,
+}, pickerScroll)
 
-_29 refreshPickerList()
-	_1g _57, _8z _1j ipairs(_b2:GetChildren()) _4f
-		_1n _8z:IsA(_b3) _1p
-			_8z:Destroy()
-		_1r
-	_1r
+local function refreshPickerList()
+	for _, child in ipairs(pickerScroll:GetChildren()) do
+		if child:IsA("TextButton") then
+			child:Destroy()
+		end
+	end
 
-	_1g _57, _4y _1j ipairs(_1m:GetPlayers()) _4f
-		_1n _4y ~= _1h _13 _1o isExcludedPlayer(_4y) _1p
-			_16 isTeammate = (_53._55[_4y._33] == _34)
-			_16 row = make(_b4, {
-				Size = _76.new(1, -2, 0, 24),
-				BackgroundColor3 = _b5 _13 _8d[_53._95]._96 _26 _8d[_53._95]._8q,
-				Text = (_b5 _13 _b6 _26 _b7) .. _4y._51,
-				TextColor3 = _b5 _13 _7d _26 _8j,
-				Font = _8k._8l._8m,
+	for _, plr in ipairs(Players:GetPlayers()) do
+		if plr ~= LocalPlayer and not isExcludedPlayer(plr) then
+			local isTeammate = (Config.SelectedTeammates[plr.Name] == true)
+			local row = make("TextButton", {
+				Size = UDim2.new(1, -2, 0, 24),
+				BackgroundColor3 = isTeammate and PALETTES[Config.PaletteIndex].active or PALETTES[Config.PaletteIndex].panel,
+				Text = (isTeammate and "[✓] " or "[ ] ") .. plr.DisplayName,
+				TextColor3 = isTeammate and GREEN or WHITE,
+				Font = Enum.Font.Code,
 				TextSize = 10,
-				TextXAlignment = _8k._8n._8o,
-				TextTruncate = _8k._b8._b9,
+				TextXAlignment = Enum.TextXAlignment.Left,
+				TextTruncate = Enum.TextTruncate.AtEnd,
 				ZIndex = 14,
-			}, _b2)
-			addCorner(_ba, 4)
-			addStroke(_ba, _b5 _13 _7d _26 _8d[_53._95]._8e, 1, _b5 _13 _5d _26 _bb)
+			}, pickerScroll)
+			addCorner(row, 4)
+			addStroke(row, isTeammate and GREEN or PALETTES[Config.PaletteIndex].accent, 1, isTeammate and nil or "accent")
 
-			track(_ba._9t:Connect(function()
-				_1n _53._55[_4y._33] _1p
-					_53._55[_4y._33] = _5d
-				_5u
-					_53._55[_4y._33] = _34
-				_1r
-				_53.TeamMode = _bc
+			track(row.Activated:Connect(function()
+				if Config.SelectedTeammates[plr.Name] then
+					Config.SelectedTeammates[plr.Name] = nil
+				else
+					Config.SelectedTeammates[plr.Name] = true
+				end
+				Config.TeamMode = "MANUAL"
 				scanTargets()
 				refreshPickerList()
-			_1r))
-		_1r
-	_1r
-_1r
+			end))
+		end
+	end
+end
 
-track(_aw._9t:Connect(function()
-	_al.Visible = _2k
-_1r))
+track(closePickerBtn.Activated:Connect(function()
+	pickerPanel.Visible = false
+end))
 
-track(_1m._bd:Connect(function()
-	_1n _al._be _1p refreshPickerList() _1r
-_1r))
+track(Players.PlayerAdded:Connect(function()
+	if pickerPanel.Visible then refreshPickerList() end
+end))
 
-track(_1m._bf:Connect(function(_4y)
-	_1n _53._55[_4y._33] _1p
-		_53._55[_4y._33] = _5d
-	_1r
+track(Players.PlayerRemoving:Connect(function(plr)
+	if Config.SelectedTeammates[plr.Name] then
+		Config.SelectedTeammates[plr.Name] = nil
+	end
 	scanTargets()
-	_1n _al._be _1p refreshPickerList() _1r
-_1r))
+	if pickerPanel.Visible then refreshPickerList() end
+end))
 
--- _bg _2 button (_bh _bi)
-_16 floating = make(_bj, {
-	Size = _76.fromOffset(40, 32),
-	Position = _76.new(0, 10, 0.35, 0),
-	BackgroundColor3 = _8d[1]._8q,
-	Text = _bk,
-	TextColor3 = _8d[1]._8e,
-	Font = _8k._8l._8m,
+-- Floating VEX button (starts minimized)
+local floating = make("TextButton", {
+	Size = UDim2.fromOffset(40, 32),
+	Position = UDim2.new(0, 10, 0.35, 0),
+	BackgroundColor3 = PALETTES[1].panel,
+	Text = "VEX",
+	TextColor3 = PALETTES[1].accent,
+	Font = Enum.Font.Code,
 	TextSize = 11,
-	Visible = _34,
+	Visible = true,
 	ZIndex = 10,
-}, _77)
-addCorner(_bl, 5)
-addStroke(_bl, _8d[1]._8e, 1.4, _bm)
-registerThemeObject(_bl, _bn)
-registerThemeObject(_bl, _bo)
+}, gui)
+addCorner(floating, 5)
+addStroke(floating, PALETTES[1].accent, 1.4, "accent")
+registerThemeObject(floating, "panel")
+registerThemeObject(floating, "accent")
 
-_16 sizePreset = _bp._bq
-_16 main = make(_br, {
-	Size = _76.fromOffset(_bs._bt, _bs._bu),
-	Position = _76.new(0.5, -_bs._bt * 0.5, 0.5, -_bs._bu * 0.5),
-	BackgroundColor3 = _8b,
+local sizePreset = PANEL_SIZES.COMPACT
+local main = make("Frame", {
+	Size = UDim2.fromOffset(sizePreset.w, sizePreset.h),
+	Position = UDim2.new(0.5, -sizePreset.w * 0.5, 0.5, -sizePreset.h * 0.5),
+	BackgroundColor3 = BLACK,
 	BorderSizePixel = 0,
-	ClipsDescendants = _34,
-	Visible = _2k,
+	ClipsDescendants = true,
+	Visible = false,
 	ZIndex = 9,
-}, _77)
-addCorner(_bv, 7)
-addStroke(_bv, _8d[1]._8e, 1.2, _bw)
+}, gui)
+addCorner(main, 7)
+addStroke(main, PALETTES[1].accent, 1.2, "accent")
 
-_16 header = make(_bx, {
-	Size = _76.new(1, 0, 0, 28),
-	BackgroundColor3 = _8d[1]._8q,
+local header = make("Frame", {
+	Size = UDim2.new(1, 0, 0, 28),
+	BackgroundColor3 = PALETTES[1].panel,
 	BorderSizePixel = 0,
 	ZIndex = 10,
-}, _bv)
-registerThemeObject(_by, _bz)
+}, main)
+registerThemeObject(header, "panel")
 
-_16 titleLbl = make(_c0, {
-	Size = _76.new(0.58, 0, 1, 0),
-	Position = _76.fromOffset(7, 0),
+local titleLbl = make("TextLabel", {
+	Size = UDim2.new(0.58, 0, 1, 0),
+	Position = UDim2.fromOffset(7, 0),
 	BackgroundTransparency = 1,
-	Text = _c1,
-	TextColor3 = _8d[1]._8e,
-	Font = _8k._8l._8m,
+	Text = "VEX // MOBILE",
+	TextColor3 = PALETTES[1].accent,
+	Font = Enum.Font.Code,
 	TextSize = 10,
-	TextXAlignment = _8k._8n._8o,
+	TextXAlignment = Enum.TextXAlignment.Left,
 	ZIndex = 10,
-}, _by)
-registerThemeObject(_c2, _c3)
+}, header)
+registerThemeObject(titleLbl, "accent")
 
-_16 fpsLabel = make(_c4, {
-	Size = _76.new(0.24, 0, 1, 0),
-	Position = _76.new(0.56, 0, 0, 0),
+local fpsLabel = make("TextLabel", {
+	Size = UDim2.new(0.24, 0, 1, 0),
+	Position = UDim2.new(0.56, 0, 0, 0),
 	BackgroundTransparency = 1,
-	Text = _c5,
-	TextColor3 = _7d,
-	Font = _8k._8l._8m,
+	Text = "FPS:--",
+	TextColor3 = GREEN,
+	Font = Enum.Font.Code,
 	TextSize = 9,
-	TextXAlignment = _8k._8n._c6,
+	TextXAlignment = Enum.TextXAlignment.Right,
 	ZIndex = 10,
-}, _by)
+}, header)
 
-_16 minBtn = make(_c7, {
-	Size = _76.fromOffset(20, 20),
-	Position = _76.new(1, -46, 0, 4),
-	BackgroundColor3 = _8b,
-	Text = _c8,
-	TextColor3 = _8j,
-	Font = _8k._8l._8m,
+local minBtn = make("TextButton", {
+	Size = UDim2.fromOffset(20, 20),
+	Position = UDim2.new(1, -46, 0, 4),
+	BackgroundColor3 = BLACK,
+	Text = "-",
+	TextColor3 = WHITE,
+	Font = Enum.Font.Code,
 	TextSize = 12,
 	ZIndex = 10,
-}, _by)
-addCorner(_c9, 4)
-addStroke(_c9, _8d[1]._8e, 1, _ca)
+}, header)
+addCorner(minBtn, 4)
+addStroke(minBtn, PALETTES[1].accent, 1, "accent")
 
-_16 closeBtn = make(_cb, {
-	Size = _76.fromOffset(20, 20),
-	Position = _76.new(1, -24, 0, 4),
-	BackgroundColor3 = _8b,
-	Text = _cc,
-	TextColor3 = _8d[1]._8e,
-	Font = _8k._8l._8m,
+local closeBtn = make("TextButton", {
+	Size = UDim2.fromOffset(20, 20),
+	Position = UDim2.new(1, -24, 0, 4),
+	BackgroundColor3 = BLACK,
+	Text = "x",
+	TextColor3 = PALETTES[1].accent,
+	Font = Enum.Font.Code,
 	TextSize = 11,
 	ZIndex = 10,
-}, _by)
-addCorner(_cd, 4)
-addStroke(_cd, _8d[1]._8e, 1, _ce)
-registerThemeObject(_cd, _cf)
+}, header)
+addCorner(closeBtn, 4)
+addStroke(closeBtn, PALETTES[1].accent, 1, "accent")
+registerThemeObject(closeBtn, "accent")
 
-_16 listHolder = make(_cg, {
-	Size = _76.new(1, -10, 1, -34),
-	Position = _76.fromOffset(5, 31),
+local listHolder = make("ScrollingFrame", {
+	Size = UDim2.new(1, -10, 1, -34),
+	Position = UDim2.fromOffset(5, 31),
 	BackgroundTransparency = 1,
 	BorderSizePixel = 0,
 	ScrollBarThickness = 2,
-	CanvasSize = _76.new(0, 0, 0, 0),
-	AutomaticCanvasSize = _8k._b0._5o,
+	CanvasSize = UDim2.new(0, 0, 0, 0),
+	AutomaticCanvasSize = Enum.AutomaticSize.Y,
 	ZIndex = 10,
-}, _bv)
+}, main)
 
-make(_ch, {
-	Padding = _4k.new(0, 4),
-	SortOrder = _8k._8w._8x,
-}, _ci)
+make("UIListLayout", {
+	Padding = UDim.new(0, 4),
+	SortOrder = Enum.SortOrder.LayoutOrder,
+}, listHolder)
 
-_29 applyPanelSize()
-	_16 preset = _bp[_cj[_53._ck]] _26 _bp._bq
-	_cl:Create(_bv, _cm.new(0.2, _8k._cn._co, _8k._cp._cq), {
-		Size = _76.fromOffset(_cr._bt, _cr._bu),
-		Position = _76.new(0.5, -_cr._bt * 0.5, 0.5, -_cr._bu * 0.5),
+local function applyPanelSize()
+	local preset = PANEL_SIZES[PANEL_SIZE_ORDER[Config.SizeIndex]] or PANEL_SIZES.COMPACT
+	TweenService:Create(main, TweenInfo.new(0.2, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+		Size = UDim2.fromOffset(preset.w, preset.h),
+		Position = UDim2.new(0.5, -preset.w * 0.5, 0.5, -preset.h * 0.5),
 	}):Play()
-_1r
+end
 
-_29 addToggle(_cs, _ct, _cu, _cv)
-	_16 state = _ct
-	_16 btn = make(_cw, {
-		Size = _76.new(1, -2, 0, 24),
-		BackgroundColor3 = _cx _13 _8d[1]._96 _26 _8d[1]._8q,
-		Text = _4z.format(_cy, _cs, _cx _13 _cz _26 _d0),
-		TextColor3 = _cx _13 _8d[1]._8e _26 _d1,
-		Font = _8k._8l._8m,
+local function addToggle(labelText, initial, order, onChanged)
+	local state = initial
+	local btn = make("TextButton", {
+		Size = UDim2.new(1, -2, 0, 24),
+		BackgroundColor3 = state and PALETTES[1].active or PALETTES[1].panel,
+		Text = string.format(" %s : %s", labelText, state and "ON" or "OFF"),
+		TextColor3 = state and PALETTES[1].accent or MUTED,
+		Font = Enum.Font.Code,
 		TextSize = 10,
-		TextXAlignment = _8k._8n._8o,
-		LayoutOrder = _cu,
+		TextXAlignment = Enum.TextXAlignment.Left,
+		LayoutOrder = order,
 		ZIndex = 10,
-	}, _ci)
-	addCorner(_d2, 4)
-	addStroke(_d2, _8d[1]._8e, 1, _d3)
-	registerThemeObject(_d2, _cx _13 _d4 _26 _d5)
+	}, listHolder)
+	addCorner(btn, 4)
+	addStroke(btn, PALETTES[1].accent, 1, "accent")
+	registerThemeObject(btn, state and "active" or "panel")
 
-	_29 sync(_d6)
-		state = _d6
-		_d2.Text = _4z.format(_d7, _cs, _cx _13 _d8 _26 _d9)
-		_d2.TextColor3 = _cx _13 _8d[_53._95]._8e _26 _d1
-		_d2.BackgroundColor3 = _cx _13 _8d[_53._95]._96 _26 _8d[_53._95]._8q
-	_1r
+	local function sync(newState)
+		state = newState
+		btn.Text = string.format(" %s : %s", labelText, state and "ON" or "OFF")
+		btn.TextColor3 = state and PALETTES[Config.PaletteIndex].accent or MUTED
+		btn.BackgroundColor3 = state and PALETTES[Config.PaletteIndex].active or PALETTES[Config.PaletteIndex].panel
+	end
 
-	track(_d2._9t:Connect(function()
-		sync(_1o _cx)
-		onChanged(_cx)
-	_1r))
+	track(btn.Activated:Connect(function()
+		sync(not state)
+		onChanged(state)
+	end))
 
-	_2i _da
-_1r
+	return sync
+end
 
-_29 addAction(_cs, _cu, _db)
-	_16 btn = make(_dc, {
-		Size = _76.new(1, -2, 0, 24),
-		BackgroundColor3 = _8d[1]._8q,
-		Text = _dd .. _cs,
-		TextColor3 = _8j,
-		Font = _8k._8l._8m,
+local function addAction(labelText, order, onClick)
+	local btn = make("TextButton", {
+		Size = UDim2.new(1, -2, 0, 24),
+		BackgroundColor3 = PALETTES[1].panel,
+		Text = " " .. labelText,
+		TextColor3 = WHITE,
+		Font = Enum.Font.Code,
 		TextSize = 10,
-		TextXAlignment = _8k._8n._8o,
-		LayoutOrder = _cu,
+		TextXAlignment = Enum.TextXAlignment.Left,
+		LayoutOrder = order,
 		ZIndex = 10,
-	}, _ci)
-	addCorner(_d2, 4)
-	addStroke(_d2, _8d[1]._8e, 1, _de)
-	registerThemeObject(_d2, _df)
+	}, listHolder)
+	addCorner(btn, 4)
+	addStroke(btn, PALETTES[1].accent, 1, "accent")
+	registerThemeObject(btn, "panel")
 
-	_1n _db _1p
-		track(_d2._9t:Connect(_db))
-	_1r
-	_2i _d2
-_1r
+	if onClick then
+		track(btn.Activated:Connect(onClick))
+	end
+	return btn
+end
 
-addToggle(_dg, _53._9, 1, function(_4e)
-	_53.Aimbot = _4e
-	_1n _4e _1p scanTargets() _1r
-_1r)
+addToggle("AIMBOT SNAP", Config.Aimbot, 1, function(v)
+	Config.Aimbot = v
+	if v then scanTargets() end
+end)
 
-addToggle(_dh, _53._a0, 2, function(_4e)
-	_53.SkeletonESP = _4e
-	_1n _4e _1p
+addToggle("SKELETON ESP", Config.SkeletonESP, 2, function(v)
+	Config.SkeletonESP = v
+	if v then
 		scanTargets()
-	_5u
+	else
 		hideAllSkeletons()
-	_1r
-_1r)
+	end
+end)
 
--- _g _di + _h / _i _dj-_ba
-_16 teamChooseBtn = addAction(_dk, 3, _5d)
-_16 subTeamRow = make(_dl, {
-	Size = _76.new(1, -2, 0, 24),
+-- Team Choose + Auto / Manual sub-row
+local teamChooseBtn = addAction("TEAM CHOOSE : AUTO", 3, nil)
+local subTeamRow = make("Frame", {
+	Size = UDim2.new(1, -2, 0, 24),
 	BackgroundTransparency = 1,
-	Visible = _2k,
+	Visible = false,
 	LayoutOrder = 4,
 	ZIndex = 10,
-}, _ci)
+}, listHolder)
 
-_16 autoBtn = make(_dm, {
-	Size = _76.new(0.49, -1, 1, 0),
-	Position = _76.fromScale(0, 0),
-	BackgroundColor3 = _8d[1]._96,
-	Text = _dn,
-	TextColor3 = _7d,
-	Font = _8k._8l._8m,
+local autoBtn = make("TextButton", {
+	Size = UDim2.new(0.49, -1, 1, 0),
+	Position = UDim2.fromScale(0, 0),
+	BackgroundColor3 = PALETTES[1].active,
+	Text = " AUTO",
+	TextColor3 = GREEN,
+	Font = Enum.Font.Code,
 	TextSize = 9,
-	TextXAlignment = _8k._8n._8o,
+	TextXAlignment = Enum.TextXAlignment.Left,
 	ZIndex = 10,
-}, _do)
-addCorner(_dp, 4)
-addStroke(_dp, _7d, 1, _5d)
+}, subTeamRow)
+addCorner(autoBtn, 4)
+addStroke(autoBtn, GREEN, 1, nil)
 
-_16 manualBtn = make(_dq, {
-	Size = _76.new(0.49, -1, 1, 0),
-	Position = _76.new(0.51, 1, 0, 0),
-	BackgroundColor3 = _8d[1]._8q,
-	Text = _dr,
-	TextColor3 = _8j,
-	Font = _8k._8l._8m,
+local manualBtn = make("TextButton", {
+	Size = UDim2.new(0.49, -1, 1, 0),
+	Position = UDim2.new(0.51, 1, 0, 0),
+	BackgroundColor3 = PALETTES[1].panel,
+	Text = " MANUAL",
+	TextColor3 = WHITE,
+	Font = Enum.Font.Code,
 	TextSize = 9,
-	TextXAlignment = _8k._8n._8o,
+	TextXAlignment = Enum.TextXAlignment.Left,
 	ZIndex = 10,
-}, _do)
-addCorner(_ds, 4)
-addStroke(_ds, _8d[1]._8e, 1, _dt)
-registerThemeObject(_ds, _du)
+}, subTeamRow)
+addCorner(manualBtn, 4)
+addStroke(manualBtn, PALETTES[1].accent, 1, "accent")
+registerThemeObject(manualBtn, "panel")
 
-_29 refreshTeamModeUI()
-	_dv.Text = _dw .. _53._dx
-	_1n _53.TeamMode == _dy _1p
-		_dp.BackgroundColor3 = _8d[_53._95]._96
-		_dp.TextColor3 = _7d
-		_ds.BackgroundColor3 = _8d[_53._95]._8q
-		_ds.TextColor3 = _8j
-	_5u
-		_ds.BackgroundColor3 = _8d[_53._95]._96
-		_ds.TextColor3 = _8d[_53._95]._8e
-		_dp.BackgroundColor3 = _8d[_53._95]._8q
-		_dp.TextColor3 = _d1
-	_1r
-_1r
+local function refreshTeamModeUI()
+	teamChooseBtn.Text = " TEAM CHOOSE : " .. Config.TeamMode
+	if Config.TeamMode == "AUTO" then
+		autoBtn.BackgroundColor3 = PALETTES[Config.PaletteIndex].active
+		autoBtn.TextColor3 = GREEN
+		manualBtn.BackgroundColor3 = PALETTES[Config.PaletteIndex].panel
+		manualBtn.TextColor3 = WHITE
+	else
+		manualBtn.BackgroundColor3 = PALETTES[Config.PaletteIndex].active
+		manualBtn.TextColor3 = PALETTES[Config.PaletteIndex].accent
+		autoBtn.BackgroundColor3 = PALETTES[Config.PaletteIndex].panel
+		autoBtn.TextColor3 = MUTED
+	end
+end
 
-_16 teamExpanded = _2k
-track(_dv._9t:Connect(function()
-	teamExpanded = _1o _dz
-	_do.Visible = _dz
+local teamExpanded = false
+track(teamChooseBtn.Activated:Connect(function()
+	teamExpanded = not teamExpanded
+	subTeamRow.Visible = teamExpanded
 	refreshTeamModeUI()
-_1r))
+end))
 
-track(_dp._9t:Connect(function()
-	_53.TeamMode = _e0
-	_al.Visible = _2k
+track(autoBtn.Activated:Connect(function()
+	Config.TeamMode = "AUTO"
+	pickerPanel.Visible = false
 	refreshTeamModeUI()
 	scanTargets()
-_1r))
+end))
 
-track(_ds._9t:Connect(function()
-	_53.TeamMode = _e1
+track(manualBtn.Activated:Connect(function()
+	Config.TeamMode = "MANUAL"
 	refreshTeamModeUI()
 	refreshPickerList()
-	_al.Visible = _34
+	pickerPanel.Visible = true
 	scanTargets()
-_1r))
+end))
 
-addToggle(_e2, _53._e3, 5, function(_4e)
-	applyOptimisation(_4e)
-_1r)
+addToggle("OPTIMISE LAG", Config.Optimised, 5, function(v)
+	applyOptimisation(v)
+end)
 
-_16 crosshairBtn = addAction(_e4 .. _7m[_53._7n], 6, function()
+local crosshairBtn = addAction("CROSSHAIR : " .. CROSSHAIR_STYLES[Config.CrosshairIndex], 6, function()
 	buildCrosshairPreviewCards()
-	_8c.Visible = _1o _8c._be
-_1r)
+	previewModal.Visible = not previewModal.Visible
+end)
 
-_16 sizeBtn = addAction(_e5 .. _cj[_53._ck], 7, _5d)
-track(_e6._9t:Connect(function()
-	_53.SizeIndex = (_53._ck % #_cj) + 1
-	_e6.Text = _e7 .. _cj[_53._ck]
+local sizeBtn = addAction("PANEL SIZE : " .. PANEL_SIZE_ORDER[Config.SizeIndex], 7, nil)
+track(sizeBtn.Activated:Connect(function()
+	Config.SizeIndex = (Config.SizeIndex % #PANEL_SIZE_ORDER) + 1
+	sizeBtn.Text = " PANEL SIZE : " .. PANEL_SIZE_ORDER[Config.SizeIndex]
 	applyPanelSize()
-_1r))
+end))
 
-local _e8
-_29 setYTMode(_64)
-	_53.YTMode = _64
-	_1n _e8 _1p syncYT(_64) _1r
+local syncYT
+local function setYTMode(enabled)
+	Config.YTMode = enabled
+	if syncYT then syncYT(enabled) end
 	applyCrosshairVisual()
-	_1n _64 _1p
+	if enabled then
 		hideAllSkeletons()
-		_bv.Visible = _2k
-		_bl.Visible = _2k
-		_al.Visible = _2k
-		_8c.Visible = _2k
-	_5u
-		_bl.Visible = _1o _bv._be
-		_1n _53._a0 _1p scanTargets() _1r
-	_1r
-_1r
+		main.Visible = false
+		floating.Visible = false
+		pickerPanel.Visible = false
+		previewModal.Visible = false
+	else
+		floating.Visible = not main.Visible
+		if Config.SkeletonESP then scanTargets() end
+	end
+end
 
-syncYT = addToggle(_e9, _53._7p, 8, function(_4e)
-	setYTMode(_4e)
-_1r)
+syncYT = addToggle("YT MODE", Config.YTMode, 8, function(v)
+	setYTMode(v)
+end)
 
-_29 cleanup()
+local function cleanup()
 	pcall(function()
-		_ea:UnbindFromRenderStep(_eb)
-	_1r)
-	_1g _57, _47 _1j ipairs(_49) _4f
-		pcall(function() _47:Disconnect() _1r)
-	_1r
-	_48.clear(_49)
-	pcall(function() _77:Destroy() _1r)
-_1r
+		RunService:UnbindFromRenderStep("CyberVEX_MobileStep")
+	end)
+	for _, conn in ipairs(connections) do
+		pcall(function() conn:Disconnect() end)
+	end
+	table.clear(connections)
+	pcall(function() gui:Destroy() end)
+end
 
-addAction(_ec, 9, _ed)
+addAction("UNLOAD HUD", 9, cleanup)
 
-track(_c9._9t:Connect(function()
-	_bv.Visible = _2k
-	_al.Visible = _2k
-	_8c.Visible = _2k
-	_1n _1o _53._7p _1p
-		_bl.Visible = _34
-	_1r
-_1r))
+track(minBtn.Activated:Connect(function()
+	main.Visible = false
+	pickerPanel.Visible = false
+	previewModal.Visible = false
+	if not Config.YTMode then
+		floating.Visible = true
+	end
+end))
 
-track(_bl._9t:Connect(function()
-	_1n _1o _53._7p _1p
-		_bv.Visible = _34
-		_bl.Visible = _2k
-	_1r
-_1r))
+track(floating.Activated:Connect(function()
+	if not Config.YTMode then
+		main.Visible = true
+		floating.Visible = false
+	end
+end))
 
-track(_cd._9t:Connect(_ed))
+track(closeBtn.Activated:Connect(cleanup))
 
--- 3-_d _e _ee _f _ef _eg _c _eh
-track(_2b._ei:Connect(function(_ej)
-	_ek[_ej] = _34
-	_el[_ej] = _ej._5w
-	_16 count = 0
-	_1g _57 _1j pairs(_ek) _4f _em += 1 _1r
-	_1n _em >= 3 _1p
-		swipeThreePlusReached = _34
-	_1r
-_1r))
+-- 3-finger swipe to restore HUD from YT Mode
+track(UserInputService.TouchStarted:Connect(function(input)
+	activeTouches[input] = true
+	swipeStartPositions[input] = input.Position
+	local count = 0
+	for _ in pairs(activeTouches) do count += 1 end
+	if count >= 3 then
+		swipeThreePlusReached = true
+	end
+end))
 
-track(_2b._en:Connect(function(_ej)
-	_16 startTouch = _el[_ej]
-	_16 movedEnough = _eo and ((_ej._5w - _eo)._60 >= 45)
-	_ek[_ej] = _5d
-	_el[_ej] = _5d
+track(UserInputService.TouchEnded:Connect(function(input)
+	local startTouch = swipeStartPositions[input]
+	local movedEnough = startTouch and ((input.Position - startTouch).Magnitude >= 45)
+	activeTouches[input] = nil
+	swipeStartPositions[input] = nil
 
-	_16 remaining = 0
-	_1g _57 _1j pairs(_ek) _4f _ep += 1 _1r
+	local remaining = 0
+	for _ in pairs(activeTouches) do remaining += 1 end
 
-	_1n remaining == 0 _1p
-		_1n _eq _13 _er _13 _53._7p _1p
-			setYTMode(_2k)
-			_bv.Visible = _34
-			_bl.Visible = _2k
-		_1r
-		swipeThreePlusReached = _2k
-	_1r
-_1r))
+	if remaining == 0 then
+		if swipeThreePlusReached and movedEnough and Config.YTMode then
+			setYTMode(false)
+			main.Visible = true
+			floating.Visible = false
+		end
+		swipeThreePlusReached = false
+	end
+end))
 
--- _es _et
-_16 dragging = _2k
-_16 dragInput = _5d
-_16 dragStart = _eu._ev
-_16 dragStartPos = _bv._5w
+-- Dragging support
+local dragging = false
+local dragInput = nil
+local dragStart = Vector3.zero
+local dragStartPos = main.Position
 
-track(_by._ew:Connect(function(_ej)
-	_1n _ej.UserInputType == _8k._ex._ey
-		_26 _ej.UserInputType == _8k._ex._11 _1p
-		dragging = _34
-		dragStart = _ej._5w
-		dragStartPos = _bv._5w
-		_ej._ez:Connect(function()
-			_1n _ej.UserInputState == _8k._f0._f1 _1p
-				dragging = _2k
-			_1r
-		_1r)
-	_1r
-_1r))
+track(header.InputBegan:Connect(function(input)
+	if input.UserInputType == Enum.UserInputType.MouseButton1
+		or input.UserInputType == Enum.UserInputType.Touch then
+		dragging = true
+		dragStart = input.Position
+		dragStartPos = main.Position
+		input.Changed:Connect(function()
+			if input.UserInputState == Enum.UserInputState.End then
+				dragging = false
+			end
+		end)
+	end
+end))
 
-track(_by._f2:Connect(function(_ej)
-	_1n _ej.UserInputType == _8k._ex._f3
-		_26 _ej.UserInputType == _8k._ex._11 _1p
-		dragInput = _ej
-	_1r
-_1r))
+track(header.InputChanged:Connect(function(input)
+	if input.UserInputType == Enum.UserInputType.MouseMovement
+		or input.UserInputType == Enum.UserInputType.Touch then
+		dragInput = input
+	end
+end))
 
-track(_2b._f2:Connect(function(_ej)
-	_1n _f4 _13 input == _f5 _1p
-		_16 delta = _ej._5w - _f6
-		_bv.Position = _76.new(
-			_f7._5n._f8,
-			_f7._5n._f9 + _fa._5n,
-			_f7._5o._f8,
-			_f7._5o._f9 + _fa._5o
+track(UserInputService.InputChanged:Connect(function(input)
+	if dragging and input == dragInput then
+		local delta = input.Position - dragStart
+		main.Position = UDim2.new(
+			dragStartPos.X.Scale,
+			dragStartPos.X.Offset + delta.X,
+			dragStartPos.Y.Scale,
+			dragStartPos.Y.Offset + delta.Y
 		)
-	_1r
-_1r))
+	end
+end))
 
--- _r 5-_fb _4l _fc _fd
-_29 applyPaletteColors(_fe, _ff)
-	_1g _57, _fg _1j ipairs(_4q) _4f
-		_1n _fg._fh _13 _fg._fh._5t _13 _fg.role == _fi _1p
-			_fg._fh.Color = _fe
-		_1r
-	_1r
-	_1g _57, _4g _1j ipairs(_4s) _4f
-		_1n _4g _13 _4g._5t _1p
-			_4g.BackgroundColor3 = _ff
-		_1r
-	_1r
-	_1g _57, _4g _1j ipairs(_4v) _4f
-		_1n _4g _13 _4g._5t _1p
-			_1n _4g:IsA(_fj) _1p
-				_4g.BackgroundColor3 = _fe
-			_4t _4g:IsA(_fk) _26 _4g:IsA(_fl) _1p
-				_4g.TextColor3 = _fe
-			_1r
-		_1r
-	_1r
-_1r
+-- Smooth 5-second color theme shift
+local function applyPaletteColors(accentCol, panelCol)
+	for _, item in ipairs(styledStrokes) do
+		if item.stroke and item.stroke.Parent and item.role == "accent" then
+			item.stroke.Color = accentCol
+		end
+	end
+	for _, obj in ipairs(styledPanels) do
+		if obj and obj.Parent then
+			obj.BackgroundColor3 = panelCol
+		end
+	end
+	for _, obj in ipairs(styledAccents) do
+		if obj and obj.Parent then
+			if obj:IsA("Frame") then
+				obj.BackgroundColor3 = accentCol
+			elseif obj:IsA("TextLabel") or obj:IsA("TextButton") then
+				obj.TextColor3 = accentCol
+			end
+		end
+	end
+end
 
-_fm.spawn(function()
-	_fn _77._5t _4f
-		_fm.wait(5)
-		_1n _1o _77._5t _1p _5i _1r
-		_53.PaletteIndex = (_53._95 % #_8d) + 1
-		_16 p = _8d[_53._95]
-		_16 tweenInfo = _cm.new(1.2, _8k._cn._fo, _8k._cp._fp)
-		_1g _57, _fg _1j ipairs(_4q) _4f
-			_1n _fg._fh _13 _fg._fh._5t _13 _fg.role == _fq _1p
-				_cl:Create(_fg._fh, _fr, { Color = _fs._8e }):Play()
-			_1r
-		_1r
-		_1g _57, _4g _1j ipairs(_4s) _4f
-			_1n _4g _13 _4g._5t _1p
-				_cl:Create(_4g, _fr, { BackgroundColor3 = _fs._8q }):Play()
-			_1r
-		_1r
-		_1g _57, _4g _1j ipairs(_4v) _4f
-			_1n _4g _13 _4g._5t _1p
-				_1n _4g:IsA(_ft) _1p
-					_cl:Create(_4g, _fr, { BackgroundColor3 = _fs._8e }):Play()
-				_4t _4g:IsA(_fu) _26 _4g:IsA(_fv) _1p
-					_cl:Create(_4g, _fr, { TextColor3 = _fs._8e }):Play()
-				_1r
-			_1r
-		_1r
-		applyPaletteColors(_fs._8e, _fs._8q)
-		_fw.Text = _fx .. _7m[_53._7n]
-	_1r
-_1r)
+task.spawn(function()
+	while gui.Parent do
+		task.wait(5)
+		if not gui.Parent then break end
+		Config.PaletteIndex = (Config.PaletteIndex % #PALETTES) + 1
+		local p = PALETTES[Config.PaletteIndex]
+		local tweenInfo = TweenInfo.new(1.2, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut)
+		for _, item in ipairs(styledStrokes) do
+			if item.stroke and item.stroke.Parent and item.role == "accent" then
+				TweenService:Create(item.stroke, tweenInfo, { Color = p.accent }):Play()
+			end
+		end
+		for _, obj in ipairs(styledPanels) do
+			if obj and obj.Parent then
+				TweenService:Create(obj, tweenInfo, { BackgroundColor3 = p.panel }):Play()
+			end
+		end
+		for _, obj in ipairs(styledAccents) do
+			if obj and obj.Parent then
+				if obj:IsA("Frame") then
+					TweenService:Create(obj, tweenInfo, { BackgroundColor3 = p.accent }):Play()
+				elseif obj:IsA("TextLabel") or obj:IsA("TextButton") then
+					TweenService:Create(obj, tweenInfo, { TextColor3 = p.accent }):Play()
+				end
+			end
+		end
+		applyPaletteColors(p.accent, p.panel)
+		crosshairBtn.Text = " CROSSHAIR : " .. CROSSHAIR_STYLES[Config.CrosshairIndex]
+	end
+end)
 
--- _fy _fz: _q _g0, _g1 _g2, _g3 _g4, _g5 _b
-_16 fpsAccum = 0
-_16 fpsFrames = 0
+-- Main loop: FPS counter, target cache, snap aimbot, skeleton ESP
+local fpsAccum = 0
+local fpsFrames = 0
 
-_ea:BindToRenderStep(_g6, _8k._g7._1u._g8 + 1, function(_g9)
-	Camera = _1s._1t
-	_1n _1o _1u _1p _2i _1r
+RunService:BindToRenderStep("CyberVEX_MobileStep", Enum.RenderPriority.Camera.Value + 1, function(dt)
+	Camera = Workspace.CurrentCamera
+	if not Camera then return end
 
-	_ga += _g9
-	_gb += 1
-	_1n _ga >= 0.5 _1p
-		_gc.Text = _gd .. tostring(_ah.floor(_gb / _ga))
+	fpsAccum += dt
+	fpsFrames += 1
+	if fpsAccum >= 0.5 then
+		fpsLabel.Text = "FPS:" .. tostring(math.floor(fpsFrames / fpsAccum))
 		fpsAccum = 0
 		fpsFrames = 0
-	_1r
+	end
 
-	_16 now = _ge.clock()
-	if (_53._9 _26 _53._a0) and (_gf - _gg >= 0.35) _1p
-		lastScan = _gf
-		pcall(_gh)
-	_1r
+	local now = os.clock()
+	if (Config.Aimbot or Config.SkeletonESP) and (now - lastScan >= 0.35) then
+		lastScan = now
+		pcall(scanTargets)
+	end
 
-	_1n _53._9 _1p
-		_2a, target = pcall(_gi)
-		_1n _2a _13 _g1 _1p
-			_1u.CFrame = _gj.lookAt(_1u._gj._5w, _g1._5w)
-		_1r
-	_1r
+	if Config.Aimbot then
+		local ok, target = pcall(getClosestTarget)
+		if ok and target then
+			Camera.CFrame = CFrame.lookAt(Camera.CFrame.Position, target.Position)
+		end
+	end
 
-	pcall(_gk)
-_1r)
+	pcall(renderSkeletonESP)
+end)
 
-print(_gl) end)()
+print("[CyberVEX] Loaded successfully.")
