@@ -44,8 +44,8 @@ local Config = {
 	Aimbot = false,
 	SkeletonESP = false,
 	YTMode = false,
-	EnemyMode = "AUTO",
-	SelectedPlayerName = nil,
+	TeamMode = "AUTO", -- "AUTO" or "MANUAL"
+	SelectedTeammates = {}, -- [player.Name] = true
 	Optimised = false,
 	CrosshairIndex = 1,
 	SizeIndex = 1,
@@ -152,11 +152,11 @@ local function isEnemyModel(model)
 	end
 
 	local plr = Players:GetPlayerFromCharacter(model)
-	if Config.EnemyMode == "MANUAL" then
-		if not Config.SelectedPlayerName then
-			return false
+	if Config.TeamMode == "MANUAL" then
+		if plr and Config.SelectedTeammates[plr.Name] then
+			return false -- marked as teammate, skip!
 		end
-		return plr ~= nil and plr.Name == Config.SelectedPlayerName
+		return true -- everyone else is an enemy
 	end
 
 	if not plr then
@@ -571,7 +571,7 @@ end
 
 -- Left-side manual player picker
 local pickerPanel = make("Frame", {
-	Name = "EnemyPickerLeft",
+	Name = "TeamPickerLeft",
 	Size = UDim2.fromOffset(165, 210),
 	Position = UDim2.new(0, 10, 0.5, -105),
 	BackgroundColor3 = BLACK,
@@ -595,7 +595,7 @@ local pickerTitle = make("TextLabel", {
 	Size = UDim2.new(1, -28, 1, 0),
 	Position = UDim2.fromOffset(6, 0),
 	BackgroundTransparency = 1,
-	Text = "PLAYERS",
+	Text = "TEAMMATES",
 	TextColor3 = PALETTES[1].accent,
 	Font = Enum.Font.Code,
 	TextSize = 11,
@@ -643,12 +643,12 @@ local function refreshPickerList()
 
 	for _, plr in ipairs(Players:GetPlayers()) do
 		if plr ~= LocalPlayer and not isExcludedPlayer(plr) then
-			local isPicked = (Config.SelectedPlayerName == plr.Name)
+			local isTeammate = (Config.SelectedTeammates[plr.Name] == true)
 			local row = make("TextButton", {
 				Size = UDim2.new(1, -2, 0, 24),
-				BackgroundColor3 = isPicked and PALETTES[Config.PaletteIndex].active or PALETTES[Config.PaletteIndex].panel,
-				Text = (isPicked and "> " or "  ") .. plr.DisplayName,
-				TextColor3 = isPicked and GREEN or WHITE,
+				BackgroundColor3 = isTeammate and PALETTES[Config.PaletteIndex].active or PALETTES[Config.PaletteIndex].panel,
+				Text = (isTeammate and "[✓] " or "[ ] ") .. plr.DisplayName,
+				TextColor3 = isTeammate and GREEN or WHITE,
 				Font = Enum.Font.Code,
 				TextSize = 10,
 				TextXAlignment = Enum.TextXAlignment.Left,
@@ -656,11 +656,15 @@ local function refreshPickerList()
 				ZIndex = 14,
 			}, pickerScroll)
 			addCorner(row, 4)
-			addStroke(row, isPicked and GREEN or PALETTES[Config.PaletteIndex].accent, 1, isPicked and nil or "accent")
+			addStroke(row, isTeammate and GREEN or PALETTES[Config.PaletteIndex].accent, 1, isTeammate and nil or "accent")
 
 			track(row.Activated:Connect(function()
-				Config.SelectedPlayerName = plr.Name
-				Config.EnemyMode = "MANUAL"
+				if Config.SelectedTeammates[plr.Name] then
+					Config.SelectedTeammates[plr.Name] = nil
+				else
+					Config.SelectedTeammates[plr.Name] = true
+				end
+				Config.TeamMode = "MANUAL"
 				scanTargets()
 				refreshPickerList()
 			end))
@@ -677,8 +681,8 @@ track(Players.PlayerAdded:Connect(function()
 end))
 
 track(Players.PlayerRemoving:Connect(function(plr)
-	if Config.SelectedPlayerName == plr.Name then
-		Config.SelectedPlayerName = nil
+	if Config.SelectedTeammates[plr.Name] then
+		Config.SelectedTeammates[plr.Name] = nil
 	end
 	scanTargets()
 	if pickerPanel.Visible then refreshPickerList() end
@@ -864,9 +868,9 @@ addToggle("SKELETON ESP", Config.SkeletonESP, 2, function(v)
 	end
 end)
 
--- Enemy Choose + Auto / Manual sub-row
-local enemyChooseBtn = addAction("ENEMY CHOOSE : AUTO", 3, nil)
-local subEnemyRow = make("Frame", {
+-- Team Choose + Auto / Manual sub-row
+local teamChooseBtn = addAction("TEAM CHOOSE : AUTO", 3, nil)
+local subTeamRow = make("Frame", {
 	Size = UDim2.new(1, -2, 0, 24),
 	BackgroundTransparency = 1,
 	Visible = false,
@@ -884,7 +888,7 @@ local autoBtn = make("TextButton", {
 	TextSize = 9,
 	TextXAlignment = Enum.TextXAlignment.Left,
 	ZIndex = 10,
-}, subEnemyRow)
+}, subTeamRow)
 addCorner(autoBtn, 4)
 addStroke(autoBtn, GREEN, 1, nil)
 
@@ -898,14 +902,14 @@ local manualBtn = make("TextButton", {
 	TextSize = 9,
 	TextXAlignment = Enum.TextXAlignment.Left,
 	ZIndex = 10,
-}, subEnemyRow)
+}, subTeamRow)
 addCorner(manualBtn, 4)
 addStroke(manualBtn, PALETTES[1].accent, 1, "accent")
 registerThemeObject(manualBtn, "panel")
 
-local function refreshEnemyModeUI()
-	enemyChooseBtn.Text = " ENEMY CHOOSE : " .. Config.EnemyMode
-	if Config.EnemyMode == "AUTO" then
+local function refreshTeamModeUI()
+	teamChooseBtn.Text = " TEAM CHOOSE : " .. Config.TeamMode
+	if Config.TeamMode == "AUTO" then
 		autoBtn.BackgroundColor3 = PALETTES[Config.PaletteIndex].active
 		autoBtn.TextColor3 = GREEN
 		manualBtn.BackgroundColor3 = PALETTES[Config.PaletteIndex].panel
@@ -918,23 +922,23 @@ local function refreshEnemyModeUI()
 	end
 end
 
-local enemyExpanded = false
-track(enemyChooseBtn.Activated:Connect(function()
-	enemyExpanded = not enemyExpanded
-	subEnemyRow.Visible = enemyExpanded
-	refreshEnemyModeUI()
+local teamExpanded = false
+track(teamChooseBtn.Activated:Connect(function()
+	teamExpanded = not teamExpanded
+	subTeamRow.Visible = teamExpanded
+	refreshTeamModeUI()
 end))
 
 track(autoBtn.Activated:Connect(function()
-	Config.EnemyMode = "AUTO"
+	Config.TeamMode = "AUTO"
 	pickerPanel.Visible = false
-	refreshEnemyModeUI()
+	refreshTeamModeUI()
 	scanTargets()
 end))
 
 track(manualBtn.Activated:Connect(function()
-	Config.EnemyMode = "MANUAL"
-	refreshEnemyModeUI()
+	Config.TeamMode = "MANUAL"
+	refreshTeamModeUI()
 	refreshPickerList()
 	pickerPanel.Visible = true
 	scanTargets()
