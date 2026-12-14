@@ -1,9 +1,13 @@
 --[[
-    CYBER//VEX — Mobile Tactical HUD (Fixed Build)
-    Includes: Snap Aimbot, Skeleton ESP, YT Mode (3-finger swipe restore),
+    CYBER//VEX — Mobile Tactical HUD (Expanded Build)
+    Includes: Snap Aimbot, Skeleton ESP, Name/Health/Studs ESP (toggleable),
+              FOV Circle Toggle & Size Presets (120 / 240 / 360),
+              Target Part Switcher (HEAD / TORSO),
+              YT Mode (3-finger swipe restore),
               Team Choose (Auto + Manual multi-select teammate picker),
-              Optimise Lag, Live FPS, 5s Smooth Color Cycle, Crosshair Visual Styles,
-              Panel Size Presets, Safe Mobile/Touch Detection, and rivals_computer99 Exclusion.
+              Optimise Lag, Live FPS, Color Cycle Lock/Toggle + 5s Smooth Color Cycle,
+              Crosshair Visual Styles, Panel Size Presets, Reset Defaults,
+              Safe Mobile/Touch Detection, and rivals_computer99 Exclusion.
 ]]
 
 local Players = game:GetService("Players")
@@ -13,7 +17,7 @@ local Workspace = game:GetService("Workspace")
 local Lighting = game:GetService("Lighting")
 local TweenService = game:GetService("TweenService")
 
--- Wait safely for LocalPlayer and PlayerGui in executor environments
+-- Wait safely for LocalPlayer and Camera in executor environments
 local LocalPlayer = Players.LocalPlayer
 if not LocalPlayer then
 	Players:GetPropertyChangedSignal("LocalPlayer"):Wait()
@@ -45,12 +49,14 @@ end
 local EXCLUDED_PLAYER_NAME = "rivals_computer99"
 
 local PANEL_SIZES = {
-	COMPACT = { w = 248, h = 236, label = "COMPACT" },
-	MED = { w = 285, h = 270, label = "MED" },
-	LARGE = { w = 325, h = 305, label = "LARGE" },
+	COMPACT = { w = 252, h = 250, label = "COMPACT" },
+	MED = { w = 290, h = 285, label = "MED" },
+	LARGE = { w = 330, h = 320, label = "LARGE" },
 }
 local PANEL_SIZE_ORDER = { "COMPACT", "MED", "LARGE" }
 
+local FOV_PRESETS = { 120, 240, 360 }
+local TARGET_MODES = { "HEAD", "TORSO" }
 local CROSSHAIR_STYLES = { "OFF", "DOT", "CROSS", "RING", "T-SHAPE" }
 
 local PALETTES = {
@@ -63,15 +69,18 @@ local PALETTES = {
 local Config = {
 	Aimbot = false,
 	SkeletonESP = false,
+	InfoESP = false, -- Name, Health, Studs tags
+	ShowFOV = false,
+	FOVIndex = 2, -- 240 default
+	TargetModeIndex = 1, -- "HEAD" or "TORSO"
 	YTMode = false,
 	TeamMode = "AUTO", -- "AUTO" or "MANUAL"
 	SelectedTeammates = {}, -- [player.Name] = true
 	Optimised = false,
+	ColorCycleEnabled = true,
 	CrosshairIndex = 1,
 	SizeIndex = 1,
 	PaletteIndex = 1,
-	FOV = 240,
-	TargetParts = { "Head", "HumanoidRootPart" },
 }
 
 local BONE_PAIRS = {
@@ -123,10 +132,10 @@ end
 
 local connections = {}
 local skeletonLines = {}
+local infoTags = {}
 local styledStrokes = {}
 local styledPanels = {}
 local styledAccents = {}
-local styledActives = {}
 local savedVisualState = {}
 local cachedTargets = {}
 local activeTouches = {}
@@ -171,8 +180,6 @@ local function registerThemeObject(obj, role)
 		table.insert(styledPanels, obj)
 	elseif role == "accent" then
 		table.insert(styledAccents, obj)
-	elseif role == "active" then
-		table.insert(styledActives, obj)
 	end
 end
 
@@ -213,24 +220,39 @@ local function isEnemyModel(model)
 	return true
 end
 
+local function getPreferredPartCandidates()
+	local mode = TARGET_MODES[Config.TargetModeIndex] or "HEAD"
+	if mode == "TORSO" then
+		return { "UpperTorso", "Torso", "HumanoidRootPart", "Head" }
+	end
+	return { "Head", "UpperTorso", "HumanoidRootPart" }
+end
+
 local function scanTargets()
 	local list = {}
 	local myChar = LocalPlayer.Character
+	local candidates = getPreferredPartCandidates()
 
 	for _, obj in ipairs(Workspace:GetDescendants()) do
 		if obj:IsA("Model") and obj ~= myChar and not isExcludedModel(obj) then
 			local hum = obj:FindFirstChildOfClass("Humanoid")
 			if hum and hum.Health > 0 and isEnemyModel(obj) then
 				local chosenPart = nil
-				for _, partName in ipairs(Config.TargetParts) do
+				for _, partName in ipairs(candidates) do
 					local part = obj:FindFirstChild(partName)
 					if part and part:IsA("BasePart") then
 						chosenPart = part
 						break
 					end
 				end
-				if chosenPart then
-					table.insert(list, { model = obj, part = chosenPart })
+				local root = obj:FindFirstChild("HumanoidRootPart") or obj:FindFirstChild("UpperTorso") or obj:FindFirstChild("Head")
+				if chosenPart and root and root:IsA("BasePart") then
+					table.insert(list, {
+						model = obj,
+						part = chosenPart,
+						root = root,
+						humanoid = hum,
+					})
 				end
 			end
 		end
@@ -239,10 +261,14 @@ local function scanTargets()
 	cachedTargets = list
 end
 
+local function getFOVRadius()
+	return FOV_PRESETS[Config.FOVIndex] or 240
+end
+
 local function getClosestTarget()
 	local center = Vector2.new(Camera.ViewportSize.X * 0.5, Camera.ViewportSize.Y * 0.5)
 	local bestPart = nil
-	local bestDist = Config.FOV
+	local bestDist = getFOVRadius()
 
 	for i = #cachedTargets, 1, -1 do
 		local entry = cachedTargets[i]
@@ -336,6 +362,34 @@ local espLayer = make("Frame", {
 	BorderSizePixel = 0,
 	ZIndex = 1,
 }, gui)
+
+local infoLayer = make("Frame", {
+	Name = "InfoESPLayer",
+	Size = UDim2.fromScale(1, 1),
+	BackgroundTransparency = 1,
+	BorderSizePixel = 0,
+	ZIndex = 3,
+}, gui)
+
+-- Center FOV Circle Indicator
+local fovCircle = make("Frame", {
+	Name = "FOVCircleOverlay",
+	Size = UDim2.fromOffset(getFOVRadius() * 2, getFOVRadius() * 2),
+	Position = UDim2.new(0.5, -getFOVRadius(), 0.5, -getFOVRadius()),
+	BackgroundTransparency = 1,
+	Visible = false,
+	ZIndex = 3,
+}, gui)
+addCorner(fovCircle, 999)
+local fovStroke = addStroke(fovCircle, PALETTES[1].accent, 1.2, "accent")
+fovStroke.Transparency = 0.35
+
+local function updateFOVCircle()
+	local r = getFOVRadius()
+	fovCircle.Size = UDim2.fromOffset(r * 2, r * 2)
+	fovCircle.Position = UDim2.new(0.5, -r, 0.5, -r)
+	fovCircle.Visible = Config.ShowFOV and (not Config.YTMode)
+end
 
 -- Visual Crosshair Overlay (Center Screen)
 local crosshairFrame = make("Frame", {
@@ -557,6 +611,12 @@ local function hideAllSkeletons()
 	end
 end
 
+local function hideAllInfoTags()
+	for _, tag in ipairs(infoTags) do
+		tag.Visible = false
+	end
+end
+
 local function getSkeletonLine(index)
 	local line = skeletonLines[index]
 	if not line then
@@ -570,6 +630,29 @@ local function getSkeletonLine(index)
 		skeletonLines[index] = line
 	end
 	return line
+end
+
+local function getInfoTag(index)
+	local tag = infoTags[index]
+	if not tag then
+		tag = make("TextLabel", {
+			BackgroundColor3 = BLACK,
+			BackgroundTransparency = 0.25,
+			BorderSizePixel = 0,
+			AnchorPoint = Vector2.new(0.5, 1),
+			Size = UDim2.fromOffset(150, 16),
+			Text = "",
+			TextColor3 = WHITE,
+			Font = Enum.Font.Code,
+			TextSize = 8,
+			TextWrapped = true,
+			ZIndex = 3,
+		}, infoLayer)
+		addCorner(tag, 3)
+		addStroke(tag, PALETTES[Config.PaletteIndex].accent, 0.8, "accent")
+		infoTags[index] = tag
+	end
+	return tag
 end
 
 local function renderSkeletonESP()
@@ -610,6 +693,45 @@ local function renderSkeletonESP()
 
 	for i = lineIndex + 1, #skeletonLines do
 		skeletonLines[i].Visible = false
+	end
+end
+
+local function renderInfoESP()
+	if not Config.InfoESP or Config.YTMode then
+		hideAllInfoTags()
+		return
+	end
+
+	local camPos = Camera.CFrame.Position
+	local tagIndex = 0
+
+	for _, entry in ipairs(cachedTargets) do
+		local model = entry.model
+		local root = entry.root
+		local hum = entry.humanoid
+		if model and model.Parent and root and root.Parent and hum and hum.Health > 0 and not isExcludedModel(model) then
+			local head = model:FindFirstChild("Head")
+			local anchorPos = head and head:IsA("BasePart") and (head.Position + Vector3.new(0, 1.35, 0)) or (root.Position + Vector3.new(0, 2.4, 0))
+			local screenPos, onScreen = Camera:WorldToViewportPoint(anchorPos)
+			if onScreen and screenPos.Z > 0 then
+				local studs = math.floor((root.Position - camPos).Magnitude + 0.5)
+				local hp = math.floor(hum.Health + 0.5)
+				local maxHp = math.max(1, math.floor(hum.MaxHealth + 0.5))
+				local plr = Players:GetPlayerFromCharacter(model)
+				local labelName = plr and plr.DisplayName or model.Name
+
+				tagIndex += 1
+				local tag = getInfoTag(tagIndex)
+				tag.Position = UDim2.fromOffset(screenPos.X, screenPos.Y)
+				tag.Text = string.format("%s | HP:%d/%d | %dst", labelName, hp, maxHp, studs)
+				tag.TextColor3 = (hp / maxHp) > 0.45 and WHITE or PALETTES[Config.PaletteIndex].accent
+				tag.Visible = true
+			end
+		end
+	end
+
+	for i = tagIndex + 1, #infoTags do
+		infoTags[i].Visible = false
 	end
 end
 
@@ -846,6 +968,8 @@ local function applyPanelSize()
 	}):Play()
 end
 
+local toggleSyncers = {}
+
 local function addToggle(labelText, initial, order, onChanged)
 	local state = initial
 	local btn = make("TextButton", {
@@ -875,6 +999,7 @@ local function addToggle(labelText, initial, order, onChanged)
 		onChanged(state)
 	end))
 
+	toggleSyncers[labelText] = sync
 	return sync
 end
 
@@ -905,7 +1030,26 @@ addToggle("AIMBOT SNAP", Config.Aimbot, 1, function(v)
 	if v then scanTargets() end
 end)
 
-addToggle("SKELETON ESP", Config.SkeletonESP, 2, function(v)
+local targetPartBtn = addAction("TARGET PART : " .. TARGET_MODES[Config.TargetModeIndex], 2, nil)
+track(targetPartBtn.Activated:Connect(function()
+	Config.TargetModeIndex = (Config.TargetModeIndex % #TARGET_MODES) + 1
+	targetPartBtn.Text = " TARGET PART : " .. TARGET_MODES[Config.TargetModeIndex]
+	scanTargets()
+end))
+
+addToggle("FOV CIRCLE", Config.ShowFOV, 3, function(v)
+	Config.ShowFOV = v
+	updateFOVCircle()
+end)
+
+local fovSizeBtn = addAction("FOV RADIUS : " .. tostring(getFOVRadius()), 4, nil)
+track(fovSizeBtn.Activated:Connect(function()
+	Config.FOVIndex = (Config.FOVIndex % #FOV_PRESETS) + 1
+	fovSizeBtn.Text = " FOV RADIUS : " .. tostring(getFOVRadius())
+	updateFOVCircle()
+end))
+
+addToggle("SKELETON ESP", Config.SkeletonESP, 5, function(v)
 	Config.SkeletonESP = v
 	if v then
 		scanTargets()
@@ -914,13 +1058,22 @@ addToggle("SKELETON ESP", Config.SkeletonESP, 2, function(v)
 	end
 end)
 
+addToggle("ESP NAME/HP/STUDS", Config.InfoESP, 6, function(v)
+	Config.InfoESP = v
+	if v then
+		scanTargets()
+	else
+		hideAllInfoTags()
+	end
+end)
+
 -- Team Choose + Auto / Manual sub-row
-local teamChooseBtn = addAction("TEAM CHOOSE : AUTO", 3, nil)
+local teamChooseBtn = addAction("TEAM CHOOSE : AUTO", 7, nil)
 local subTeamRow = make("Frame", {
 	Size = UDim2.new(1, -2, 0, 24),
 	BackgroundTransparency = 1,
 	Visible = false,
-	LayoutOrder = 4,
+	LayoutOrder = 8,
 	ZIndex = 10,
 }, listHolder)
 
@@ -990,42 +1143,88 @@ track(manualBtn.Activated:Connect(function()
 	scanTargets()
 end))
 
-addToggle("OPTIMISE LAG", Config.Optimised, 5, function(v)
+addToggle("OPTIMISE LAG", Config.Optimised, 9, function(v)
 	applyOptimisation(v)
 end)
 
-local crosshairBtn = addAction("CROSSHAIR : " .. CROSSHAIR_STYLES[Config.CrosshairIndex], 6, function()
+local crosshairBtn = addAction("CROSSHAIR : " .. CROSSHAIR_STYLES[Config.CrosshairIndex], 10, function()
 	buildCrosshairPreviewCards()
 	previewModal.Visible = not previewModal.Visible
 end)
 
-local sizeBtn = addAction("PANEL SIZE : " .. PANEL_SIZE_ORDER[Config.SizeIndex], 7, nil)
+local sizeBtn = addAction("PANEL SIZE : " .. PANEL_SIZE_ORDER[Config.SizeIndex], 11, nil)
 track(sizeBtn.Activated:Connect(function()
 	Config.SizeIndex = (Config.SizeIndex % #PANEL_SIZE_ORDER) + 1
 	sizeBtn.Text = " PANEL SIZE : " .. PANEL_SIZE_ORDER[Config.SizeIndex]
 	applyPanelSize()
 end))
 
-local syncYT
+addToggle("COLOR CYCLE", Config.ColorCycleEnabled, 12, function(v)
+	Config.ColorCycleEnabled = v
+end)
+
 local function setYTMode(enabled)
 	Config.YTMode = enabled
-	if syncYT then syncYT(enabled) end
+	if toggleSyncers["YT MODE"] then
+		toggleSyncers["YT MODE"](enabled)
+	end
 	applyCrosshairVisual()
+	updateFOVCircle()
 	if enabled then
 		hideAllSkeletons()
+		hideAllInfoTags()
 		main.Visible = false
 		floating.Visible = false
 		pickerPanel.Visible = false
 		previewModal.Visible = false
 	else
 		floating.Visible = not main.Visible
-		if Config.SkeletonESP then scanTargets() end
+		if Config.SkeletonESP or Config.InfoESP then
+			scanTargets()
+		end
 	end
 end
 
-syncYT = addToggle("YT MODE", Config.YTMode, 8, function(v)
+addToggle("YT MODE", Config.YTMode, 13, function(v)
 	setYTMode(v)
 end)
+
+local function resetDefaults()
+	Config.Aimbot = false
+	Config.SkeletonESP = false
+	Config.InfoESP = false
+	Config.ShowFOV = false
+	Config.FOVIndex = 2
+	Config.TargetModeIndex = 1
+	Config.YTMode = false
+	Config.TeamMode = "AUTO"
+	table.clear(Config.SelectedTeammates)
+	Config.CrosshairIndex = 1
+	Config.SizeIndex = 1
+	Config.ColorCycleEnabled = true
+
+	if toggleSyncers["AIMBOT SNAP"] then toggleSyncers["AIMBOT SNAP"](false) end
+	if toggleSyncers["FOV CIRCLE"] then toggleSyncers["FOV CIRCLE"](false) end
+	if toggleSyncers["SKELETON ESP"] then toggleSyncers["SKELETON ESP"](false) end
+	if toggleSyncers["ESP NAME/HP/STUDS"] then toggleSyncers["ESP NAME/HP/STUDS"](false) end
+	if toggleSyncers["COLOR CYCLE"] then toggleSyncers["COLOR CYCLE"](true) end
+	if toggleSyncers["YT MODE"] then toggleSyncers["YT MODE"](false) end
+
+	targetPartBtn.Text = " TARGET PART : " .. TARGET_MODES[Config.TargetModeIndex]
+	fovSizeBtn.Text = " FOV RADIUS : " .. tostring(getFOVRadius())
+	crosshairBtn.Text = " CROSSHAIR : " .. CROSSHAIR_STYLES[Config.CrosshairIndex]
+	sizeBtn.Text = " PANEL SIZE : " .. PANEL_SIZE_ORDER[Config.SizeIndex]
+	pickerPanel.Visible = false
+	previewModal.Visible = false
+	refreshTeamModeUI()
+	applyCrosshairVisual()
+	updateFOVCircle()
+	hideAllSkeletons()
+	hideAllInfoTags()
+	applyPanelSize()
+end
+
+addAction("RESET DEFAULTS", 14, resetDefaults)
 
 local function cleanup()
 	pcall(function()
@@ -1038,7 +1237,7 @@ local function cleanup()
 	pcall(function() gui:Destroy() end)
 end
 
-addAction("UNLOAD HUD", 9, cleanup)
+addAction("UNLOAD HUD", 15, cleanup)
 
 track(minBtn.Activated:Connect(function()
 	main.Visible = false
@@ -1154,34 +1353,36 @@ task.spawn(function()
 	while gui.Parent do
 		task.wait(5)
 		if not gui.Parent then break end
-		Config.PaletteIndex = (Config.PaletteIndex % #PALETTES) + 1
-		local p = PALETTES[Config.PaletteIndex]
-		local tweenInfo = TweenInfo.new(1.2, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut)
-		for _, item in ipairs(styledStrokes) do
-			if item.stroke and item.stroke.Parent and item.role == "accent" then
-				TweenService:Create(item.stroke, tweenInfo, { Color = p.accent }):Play()
-			end
-		end
-		for _, obj in ipairs(styledPanels) do
-			if obj and obj.Parent then
-				TweenService:Create(obj, tweenInfo, { BackgroundColor3 = p.panel }):Play()
-			end
-		end
-		for _, obj in ipairs(styledAccents) do
-			if obj and obj.Parent then
-				if obj:IsA("Frame") then
-					TweenService:Create(obj, tweenInfo, { BackgroundColor3 = p.accent }):Play()
-				elseif obj:IsA("TextLabel") or obj:IsA("TextButton") then
-					TweenService:Create(obj, tweenInfo, { TextColor3 = p.accent }):Play()
+		if Config.ColorCycleEnabled then
+			Config.PaletteIndex = (Config.PaletteIndex % #PALETTES) + 1
+			local p = PALETTES[Config.PaletteIndex]
+			local tweenInfo = TweenInfo.new(1.2, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut)
+			for _, item in ipairs(styledStrokes) do
+				if item.stroke and item.stroke.Parent and item.role == "accent" then
+					TweenService:Create(item.stroke, tweenInfo, { Color = p.accent }):Play()
 				end
 			end
+			for _, obj in ipairs(styledPanels) do
+				if obj and obj.Parent then
+					TweenService:Create(obj, tweenInfo, { BackgroundColor3 = p.panel }):Play()
+				end
+			end
+			for _, obj in ipairs(styledAccents) do
+				if obj and obj.Parent then
+					if obj:IsA("Frame") then
+						TweenService:Create(obj, tweenInfo, { BackgroundColor3 = p.accent }):Play()
+					elseif obj:IsA("TextLabel") or obj:IsA("TextButton") then
+						TweenService:Create(obj, tweenInfo, { TextColor3 = p.accent }):Play()
+					end
+				end
+			end
+			applyPaletteColors(p.accent, p.panel)
+			crosshairBtn.Text = " CROSSHAIR : " .. CROSSHAIR_STYLES[Config.CrosshairIndex]
 		end
-		applyPaletteColors(p.accent, p.panel)
-		crosshairBtn.Text = " CROSSHAIR : " .. CROSSHAIR_STYLES[Config.CrosshairIndex]
 	end
 end)
 
--- Main loop: FPS counter, target cache, snap aimbot, skeleton ESP
+-- Main loop: FPS counter, target cache, snap aimbot, skeleton ESP, info ESP
 local fpsAccum = 0
 local fpsFrames = 0
 
@@ -1198,7 +1399,7 @@ RunService:BindToRenderStep("CyberVEX_MobileStep", Enum.RenderPriority.Camera.Va
 	end
 
 	local now = os.clock()
-	if (Config.Aimbot or Config.SkeletonESP) and (now - lastScan >= 0.35) then
+	if (Config.Aimbot or Config.SkeletonESP or Config.InfoESP) and (now - lastScan >= 0.35) then
 		lastScan = now
 		pcall(scanTargets)
 	end
@@ -1211,6 +1412,7 @@ RunService:BindToRenderStep("CyberVEX_MobileStep", Enum.RenderPriority.Camera.Va
 	end
 
 	pcall(renderSkeletonESP)
+	pcall(renderInfoESP)
 end)
 
-print("[CyberVEX] Loaded successfully.")
+print("[CyberVEX] Expanded HUD loaded successfully.")
