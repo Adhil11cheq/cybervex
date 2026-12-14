@@ -1,5 +1,5 @@
 --[[
-    CYBER//VEX — Mobile Tactical HUD (Expanded Build)
+    CYBER//VEX — Mobile Tactical HUD (Direct Script Build)
     Includes: Snap Aimbot, Skeleton ESP, Name/Health/Studs ESP (toggleable),
               FOV Circle Toggle & Size Presets (120 / 240 / 360),
               Target Part Switcher (HEAD / TORSO),
@@ -7,7 +7,7 @@
               Team Choose (Auto + Manual multi-select teammate picker),
               Optimise Lag, Live FPS, Color Cycle Lock/Toggle + 5s Smooth Color Cycle,
               Crosshair Visual Styles, Panel Size Presets, Reset Defaults,
-              Safe Mobile/Touch Detection, and rivals_computer99 Exclusion.
+              Safe Mobile/Touch Detection, and rivals_computer99 Opponent Lockout.
 ]]
 
 local Players = game:GetService("Players")
@@ -17,7 +17,6 @@ local Workspace = game:GetService("Workspace")
 local Lighting = game:GetService("Lighting")
 local TweenService = game:GetService("TweenService")
 
--- Wait safely for LocalPlayer and Camera in executor environments
 local LocalPlayer = Players.LocalPlayer
 if not LocalPlayer then
 	Players:GetPropertyChangedSignal("LocalPlayer"):Wait()
@@ -30,7 +29,6 @@ if not Camera then
 	Camera = Workspace.CurrentCamera
 end
 
--- Block only obvious desktop/PC clients without blocking mobile tablets or touch devices
 local function shouldBlockDesktop()
 	local ok, blocked = pcall(function()
 		local isTouch = UserInputService.TouchEnabled
@@ -69,13 +67,13 @@ local PALETTES = {
 local Config = {
 	Aimbot = false,
 	SkeletonESP = false,
-	InfoESP = false, -- Name, Health, Studs tags
+	InfoESP = false,
 	ShowFOV = false,
-	FOVIndex = 2, -- 240 default
-	TargetModeIndex = 1, -- "HEAD" or "TORSO"
+	FOVIndex = 2,
+	TargetModeIndex = 1,
 	YTMode = false,
-	TeamMode = "AUTO", -- "AUTO" or "MANUAL"
-	SelectedTeammates = {}, -- [player.Name] = true
+	TeamMode = "AUTO",
+	SelectedTeammates = {},
 	Optimised = false,
 	ColorCycleEnabled = true,
 	CrosshairIndex = 1,
@@ -142,6 +140,7 @@ local activeTouches = {}
 local swipeThreePlusReached = false
 local swipeStartPositions = {}
 local lastScan = 0
+local toggleSyncers = {}
 
 local function track(conn)
 	table.insert(connections, conn)
@@ -183,23 +182,81 @@ local function registerThemeObject(obj, role)
 	end
 end
 
+local function isExcludedName(str)
+	if type(str) ~= "string" then return false end
+	return string.lower(str) == string.lower(EXCLUDED_PLAYER_NAME)
+end
+
 local function isExcludedPlayer(plr)
 	if not plr then return false end
-	return string.lower(plr.Name) == string.lower(EXCLUDED_PLAYER_NAME)
-		or string.lower(plr.DisplayName) == string.lower(EXCLUDED_PLAYER_NAME)
+	return isExcludedName(plr.Name) or isExcludedName(plr.DisplayName)
 end
 
 local function isExcludedModel(model)
 	if not model then return false end
-	if string.lower(model.Name) == string.lower(EXCLUDED_PLAYER_NAME) then
+	if isExcludedName(model.Name) then
 		return true
 	end
 	local plr = Players:GetPlayerFromCharacter(model)
 	return isExcludedPlayer(plr)
 end
 
+-- Returns true when rivals_computer99 is present as an opponent (or in match)
+local function isRivalsComputerOpponent()
+	for _, plr in ipairs(Players:GetPlayers()) do
+		if plr ~= LocalPlayer and isExcludedPlayer(plr) then
+			if Config.TeamMode == "MANUAL" then
+				if not Config.SelectedTeammates[plr.Name] then
+					return true
+				end
+			else
+				if not (LocalPlayer.Team and plr.Team and plr.Team == LocalPlayer.Team) then
+					return true
+				end
+			end
+		end
+	end
+	for _, obj in ipairs(Workspace:GetChildren()) do
+		if obj:IsA("Model") and isExcludedName(obj.Name) then
+			return true
+		end
+	end
+	return false
+end
+
+local function hideAllSkeletons()
+	for _, line in ipairs(skeletonLines) do
+		line.Visible = false
+	end
+end
+
+local function hideAllInfoTags()
+	for _, tag in ipairs(infoTags) do
+		tag.Visible = false
+	end
+end
+
+local function enforceOpponentLockout()
+	if not isRivalsComputerOpponent() then
+		return false
+	end
+
+	Config.Aimbot = false
+	Config.SkeletonESP = false
+	Config.InfoESP = false
+	table.clear(cachedTargets)
+
+	if toggleSyncers["AIMBOT SNAP"] then toggleSyncers["AIMBOT SNAP"](false) end
+	if toggleSyncers["SKELETON ESP"] then toggleSyncers["SKELETON ESP"](false) end
+	if toggleSyncers["ESP NAME/HP/STUDS"] then toggleSyncers["ESP NAME/HP/STUDS"](false) end
+
+	hideAllSkeletons()
+	hideAllInfoTags()
+	return true
+end
+
 local function isEnemyModel(model)
-	if isExcludedModel(model) then
+	if isExcludedModel(model) or isRivalsComputerOpponent() then
 		return false
 	end
 
@@ -229,6 +286,10 @@ local function getPreferredPartCandidates()
 end
 
 local function scanTargets()
+	if enforceOpponentLockout() then
+		return
+	end
+
 	local list = {}
 	local myChar = LocalPlayer.Character
 	local candidates = getPreferredPartCandidates()
@@ -266,6 +327,10 @@ local function getFOVRadius()
 end
 
 local function getClosestTarget()
+	if enforceOpponentLockout() then
+		return nil
+	end
+
 	local center = Vector2.new(Camera.ViewportSize.X * 0.5, Camera.ViewportSize.Y * 0.5)
 	local bestPart = nil
 	local bestDist = getFOVRadius()
@@ -371,7 +436,6 @@ local infoLayer = make("Frame", {
 	ZIndex = 3,
 }, gui)
 
--- Center FOV Circle Indicator
 local fovCircle = make("Frame", {
 	Name = "FOVCircleOverlay",
 	Size = UDim2.fromOffset(getFOVRadius() * 2, getFOVRadius() * 2),
@@ -391,7 +455,6 @@ local function updateFOVCircle()
 	fovCircle.Visible = Config.ShowFOV and (not Config.YTMode)
 end
 
--- Visual Crosshair Overlay (Center Screen)
 local crosshairFrame = make("Frame", {
 	Name = "CrosshairOverlay",
 	Size = UDim2.fromOffset(44, 44),
@@ -473,7 +536,6 @@ local function applyCrosshairVisual()
 	chRing.Visible = (style == "RING")
 end
 
--- Crosshair Preview Picker Modal
 local previewModal = make("Frame", {
 	Name = "CrosshairPreviewBox",
 	Size = UDim2.fromOffset(210, 152),
@@ -605,18 +667,6 @@ track(closePreviewBtn.Activated:Connect(function()
 	previewModal.Visible = false
 end))
 
-local function hideAllSkeletons()
-	for _, line in ipairs(skeletonLines) do
-		line.Visible = false
-	end
-end
-
-local function hideAllInfoTags()
-	for _, tag in ipairs(infoTags) do
-		tag.Visible = false
-	end
-end
-
 local function getSkeletonLine(index)
 	local line = skeletonLines[index]
 	if not line then
@@ -656,7 +706,7 @@ local function getInfoTag(index)
 end
 
 local function renderSkeletonESP()
-	if not Config.SkeletonESP or Config.YTMode then
+	if not Config.SkeletonESP or Config.YTMode or isRivalsComputerOpponent() then
 		hideAllSkeletons()
 		return
 	end
@@ -697,7 +747,7 @@ local function renderSkeletonESP()
 end
 
 local function renderInfoESP()
-	if not Config.InfoESP or Config.YTMode then
+	if not Config.InfoESP or Config.YTMode or isRivalsComputerOpponent() then
 		hideAllInfoTags()
 		return
 	end
@@ -735,7 +785,6 @@ local function renderInfoESP()
 	end
 end
 
--- Left-side multi-select teammate picker
 local pickerPanel = make("Frame", {
 	Name = "TeamPickerLeft",
 	Size = UDim2.fromOffset(165, 210),
@@ -831,6 +880,7 @@ local function refreshPickerList()
 					Config.SelectedTeammates[plr.Name] = true
 				end
 				Config.TeamMode = "MANUAL"
+				enforceOpponentLockout()
 				scanTargets()
 				refreshPickerList()
 			end))
@@ -843,6 +893,7 @@ track(closePickerBtn.Activated:Connect(function()
 end))
 
 track(Players.PlayerAdded:Connect(function()
+	enforceOpponentLockout()
 	if pickerPanel.Visible then refreshPickerList() end
 end))
 
@@ -850,11 +901,11 @@ track(Players.PlayerRemoving:Connect(function(plr)
 	if Config.SelectedTeammates[plr.Name] then
 		Config.SelectedTeammates[plr.Name] = nil
 	end
+	enforceOpponentLockout()
 	scanTargets()
 	if pickerPanel.Visible then refreshPickerList() end
 end))
 
--- Floating VEX button (starts minimized)
 local floating = make("TextButton", {
 	Size = UDim2.fromOffset(40, 32),
 	Position = UDim2.new(0, 10, 0.35, 0),
@@ -968,9 +1019,7 @@ local function applyPanelSize()
 	}):Play()
 end
 
-local toggleSyncers = {}
-
-local function addToggle(labelText, initial, order, onChanged)
+local function addToggle(labelText, initial, order, onChanged, requiresOpponentClear)
 	local state = initial
 	local btn = make("TextButton", {
 		Size = UDim2.new(1, -2, 0, 24),
@@ -985,7 +1034,7 @@ local function addToggle(labelText, initial, order, onChanged)
 	}, listHolder)
 	addCorner(btn, 4)
 	addStroke(btn, PALETTES[1].accent, 1, "accent")
-	registerThemeObject(btn, state and "active" or "panel")
+	registerThemeObject(btn, "panel")
 
 	local function sync(newState)
 		state = newState
@@ -995,6 +1044,11 @@ local function addToggle(labelText, initial, order, onChanged)
 	end
 
 	track(btn.Activated:Connect(function()
+		if requiresOpponentClear and not state and isRivalsComputerOpponent() then
+			sync(false)
+			onChanged(false)
+			return
+		end
 		sync(not state)
 		onChanged(state)
 	end))
@@ -1028,7 +1082,7 @@ end
 addToggle("AIMBOT SNAP", Config.Aimbot, 1, function(v)
 	Config.Aimbot = v
 	if v then scanTargets() end
-end)
+end, true)
 
 local targetPartBtn = addAction("TARGET PART : " .. TARGET_MODES[Config.TargetModeIndex], 2, nil)
 track(targetPartBtn.Activated:Connect(function()
@@ -1040,7 +1094,7 @@ end))
 addToggle("FOV CIRCLE", Config.ShowFOV, 3, function(v)
 	Config.ShowFOV = v
 	updateFOVCircle()
-end)
+end, false)
 
 local fovSizeBtn = addAction("FOV RADIUS : " .. tostring(getFOVRadius()), 4, nil)
 track(fovSizeBtn.Activated:Connect(function()
@@ -1056,7 +1110,7 @@ addToggle("SKELETON ESP", Config.SkeletonESP, 5, function(v)
 	else
 		hideAllSkeletons()
 	end
-end)
+end, true)
 
 addToggle("ESP NAME/HP/STUDS", Config.InfoESP, 6, function(v)
 	Config.InfoESP = v
@@ -1065,9 +1119,8 @@ addToggle("ESP NAME/HP/STUDS", Config.InfoESP, 6, function(v)
 	else
 		hideAllInfoTags()
 	end
-end)
+end, true)
 
--- Team Choose + Auto / Manual sub-row
 local teamChooseBtn = addAction("TEAM CHOOSE : AUTO", 7, nil)
 local subTeamRow = make("Frame", {
 	Size = UDim2.new(1, -2, 0, 24),
@@ -1132,6 +1185,7 @@ track(autoBtn.Activated:Connect(function()
 	Config.TeamMode = "AUTO"
 	pickerPanel.Visible = false
 	refreshTeamModeUI()
+	enforceOpponentLockout()
 	scanTargets()
 end))
 
@@ -1140,12 +1194,13 @@ track(manualBtn.Activated:Connect(function()
 	refreshTeamModeUI()
 	refreshPickerList()
 	pickerPanel.Visible = true
+	enforceOpponentLockout()
 	scanTargets()
 end))
 
 addToggle("OPTIMISE LAG", Config.Optimised, 9, function(v)
 	applyOptimisation(v)
-end)
+end, false)
 
 local crosshairBtn = addAction("CROSSHAIR : " .. CROSSHAIR_STYLES[Config.CrosshairIndex], 10, function()
 	buildCrosshairPreviewCards()
@@ -1161,7 +1216,7 @@ end))
 
 addToggle("COLOR CYCLE", Config.ColorCycleEnabled, 12, function(v)
 	Config.ColorCycleEnabled = v
-end)
+end, false)
 
 local function setYTMode(enabled)
 	Config.YTMode = enabled
@@ -1187,7 +1242,7 @@ end
 
 addToggle("YT MODE", Config.YTMode, 13, function(v)
 	setYTMode(v)
-end)
+end, false)
 
 local function resetDefaults()
 	Config.Aimbot = false
@@ -1257,7 +1312,6 @@ end))
 
 track(closeBtn.Activated:Connect(cleanup))
 
--- 3-finger swipe to restore HUD from YT Mode
 track(UserInputService.TouchStarted:Connect(function(input)
 	activeTouches[input] = true
 	swipeStartPositions[input] = input.Position
@@ -1287,7 +1341,6 @@ track(UserInputService.TouchEnded:Connect(function(input)
 	end
 end))
 
--- Dragging support
 local dragging = false
 local dragInput = nil
 local dragStart = Vector3.zero
@@ -1326,7 +1379,6 @@ track(UserInputService.InputChanged:Connect(function(input)
 	end
 end))
 
--- Smooth 5-second color theme shift
 local function applyPaletteColors(accentCol, panelCol)
 	for _, item in ipairs(styledStrokes) do
 		if item.stroke and item.stroke.Parent and item.role == "accent" then
@@ -1382,7 +1434,6 @@ task.spawn(function()
 	end
 end)
 
--- Main loop: FPS counter, target cache, snap aimbot, skeleton ESP, info ESP
 local fpsAccum = 0
 local fpsFrames = 0
 
@@ -1396,6 +1447,10 @@ RunService:BindToRenderStep("CyberVEX_MobileStep", Enum.RenderPriority.Camera.Va
 		fpsLabel.Text = "FPS:" .. tostring(math.floor(fpsFrames / fpsAccum))
 		fpsAccum = 0
 		fpsFrames = 0
+	end
+
+	if enforceOpponentLockout() then
+		return
 	end
 
 	local now = os.clock()
@@ -1415,4 +1470,4 @@ RunService:BindToRenderStep("CyberVEX_MobileStep", Enum.RenderPriority.Camera.Va
 	pcall(renderInfoESP)
 end)
 
-print("[CyberVEX] Expanded HUD loaded successfully.")
+print("[CyberVEX] Direct script loaded successfully.")
