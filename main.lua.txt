@@ -1,15 +1,6 @@
 --[[
-    CYBER//VEX — Mobile Tactical HUD (Tabbed Redesign)
+    CYBER//VEX — Mobile Tactical HUD (Patched Tabbed Build)
     Tabs: COMBAT | VISUALS | SYSTEM
-    Features: Snap Aimbot + Smooth Aim Toggle, Target Part (HEAD/TORSO),
-              FOV Circle + Radius Presets (120/240/360), Skeleton ESP,
-              Name/HP/Studs ESP ("name(hacker)" when flagged),
-              Multi-Signal Hacker Detect + Auto-Report + Clear Flags,
-              Team Choose (AUTO 5s 10-20 stud capture kept until MANUAL->AUTO,
-              INLINE MANUAL PICKER, CLR), YT Mode (3-finger swipe restore),
-              Optimise Lag, Crosshair Styles, Panel Size Presets, Color Cycle,
-              Reset Defaults, Unload HUD, Viewport Drag Clamp,
-              rivals_computer99 Lockout, and Persistent Rivals Auto-Execute.
 ]]
 
 local Players = game:GetService("Players")
@@ -137,7 +128,6 @@ local function resolveGuiParent()
 	return LocalPlayer:WaitForChild("PlayerGui")
 end
 
--- Clean re-execution state
 pcall(function()
 	RunService:UnbindFromRenderStep("CyberVEX_MobileStep")
 end)
@@ -270,7 +260,10 @@ end
 
 local function getCharacterRoot(char)
 	if not char then return nil end
-	local root = char:FindFirstChild("HumanoidRootPart") or char:FindFirstChild("UpperTorso") or char:FindFirstChild("Head")
+	local root = char:FindFirstChild("HumanoidRootPart")
+		or char:FindFirstChild("UpperTorso")
+		or char:FindFirstChild("Torso")
+		or char:FindFirstChild("Head")
 	if root and root:IsA("BasePart") then
 		return root
 	end
@@ -413,6 +406,7 @@ local function isMarkedTeammate(plr)
 	return plr and Config.SelectedTeammates[plr.Name] == true
 end
 
+-- Only triggers when rivals_computer99 is an actual Player in the session as an opponent
 local function isRivalsComputerOpponent()
 	for _, plr in ipairs(Players:GetPlayers()) do
 		if plr ~= LocalPlayer and isExcludedPlayer(plr) then
@@ -426,11 +420,6 @@ local function isRivalsComputerOpponent()
 					return true
 				end
 			end
-		end
-	end
-	for _, obj in ipairs(Workspace:GetChildren()) do
-		if obj:IsA("Model") and isExcludedName(obj.Name) then
-			return true
 		end
 	end
 	return false
@@ -495,7 +484,7 @@ local function getPreferredPartCandidates()
 	if mode == "TORSO" then
 		return { "UpperTorso", "Torso", "HumanoidRootPart", "Head" }
 	end
-	return { "Head", "UpperTorso", "HumanoidRootPart" }
+	return { "Head", "UpperTorso", "Torso", "HumanoidRootPart" }
 end
 
 local function scanTargets()
@@ -884,7 +873,6 @@ local function renderInfoESP()
 	end
 end
 
--- Floating minimized VEX button
 local floating = make("TextButton", {
 	Size = UDim2.fromOffset(44, 34),
 	Position = UDim2.fromOffset(12, 220),
@@ -901,7 +889,6 @@ addStroke(floating, PALETTES[1].accent, 1.4, "accent")
 registerThemeObject(floating, "panel")
 registerThemeObject(floating, "accent")
 
--- Main HUD panel (starts closed; opens from VEX button)
 local sizePreset = PANEL_SIZES.COMPACT
 local main = make("Frame", {
 	Size = UDim2.fromOffset(sizePreset.w, sizePreset.h),
@@ -915,7 +902,6 @@ local main = make("Frame", {
 addCorner(main, 8)
 addStroke(main, PALETTES[1].accent, 1.3, "accent")
 
--- Clean top bar: Title | FPS | - | x
 local header = make("Frame", {
 	Size = UDim2.new(1, 0, 0, 30),
 	BackgroundColor3 = PALETTES[1].panel,
@@ -976,7 +962,6 @@ addCorner(closeBtn, 4)
 addStroke(closeBtn, PALETTES[1].accent, 1, "accent")
 registerThemeObject(closeBtn, "accent")
 
--- 3-Tab Navigation Bar: COMBAT | VISUALS | SYSTEM
 local tabBar = make("Frame", {
 	Size = UDim2.new(1, -10, 0, 24),
 	Position = UDim2.fromOffset(5, 34),
@@ -1064,13 +1049,13 @@ local function addToggle(parentPage, labelText, initial, order, onChanged, requi
 	}, parentPage)
 	addCorner(btn, 4)
 	addStroke(btn, PALETTES[1].accent, 1, "accent")
-	registerThemeObject(btn, "panel")
 
 	local function sync(newState)
 		state = newState
+		local pal = PALETTES[Config.PaletteIndex]
 		btn.Text = string.format(" %s : %s", labelText, state and "ON" or "OFF")
-		btn.TextColor3 = state and PALETTES[Config.PaletteIndex].accent or MUTED
-		btn.BackgroundColor3 = state and PALETTES[Config.PaletteIndex].active or PALETTES[Config.PaletteIndex].panel
+		btn.TextColor3 = state and pal.accent or MUTED
+		btn.BackgroundColor3 = state and pal.active or pal.panel
 	end
 
 	track(btn.Activated:Connect(function()
@@ -1079,8 +1064,9 @@ local function addToggle(parentPage, labelText, initial, order, onChanged, requi
 			onChanged(false)
 			return
 		end
-		sync(not state)
-		onChanged(state)
+		local nextState = not state
+		sync(nextState)
+		onChanged(nextState)
 	end))
 
 	toggleSyncers[labelText] = sync
@@ -1114,7 +1100,9 @@ local combatPage = tabPages.COMBAT
 
 addToggle(combatPage, "AIMBOT SNAP", Config.Aimbot, 1, function(v)
 	Config.Aimbot = v
-	if v then scanTargets() end
+	if v then
+		scanTargets()
+	end
 end, true)
 
 addToggle(combatPage, "SMOOTH AIM", Config.SmoothAim, 2, function(v)
@@ -1176,7 +1164,6 @@ local manualBtn = make("TextButton", {
 }, subTeamRow)
 addCorner(manualBtn, 4)
 addStroke(manualBtn, PALETTES[1].accent, 1, "accent")
-registerThemeObject(manualBtn, "panel")
 
 local clearAutoBtn = make("TextButton", {
 	Size = UDim2.new(0.28, 0, 1, 0),
@@ -1191,9 +1178,7 @@ local clearAutoBtn = make("TextButton", {
 }, subTeamRow)
 addCorner(clearAutoBtn, 4)
 addStroke(clearAutoBtn, PALETTES[1].accent, 1, "accent")
-registerThemeObject(clearAutoBtn, "panel")
 
--- Inline teammate list inside COMBAT tab (no screen-blocking modal)
 local inlinePickerFrame = make("Frame", {
 	Size = UDim2.new(1, -2, 0, 88),
 	BackgroundColor3 = BLACK,
@@ -1278,17 +1263,19 @@ end))
 
 local function refreshTeamModeUI()
 	teamChooseBtn.Text = " TEAM CHOOSE : " .. Config.TeamMode
+	local pal = PALETTES[Config.PaletteIndex]
 	if Config.TeamMode == "AUTO" then
-		autoBtn.BackgroundColor3 = PALETTES[Config.PaletteIndex].active
+		autoBtn.BackgroundColor3 = pal.active
 		autoBtn.TextColor3 = GREEN
-		manualBtn.BackgroundColor3 = PALETTES[Config.PaletteIndex].panel
+		manualBtn.BackgroundColor3 = pal.panel
 		manualBtn.TextColor3 = WHITE
 	else
-		manualBtn.BackgroundColor3 = PALETTES[Config.PaletteIndex].active
-		manualBtn.TextColor3 = PALETTES[Config.PaletteIndex].accent
-		autoBtn.BackgroundColor3 = PALETTES[Config.PaletteIndex].panel
+		manualBtn.BackgroundColor3 = pal.active
+		manualBtn.TextColor3 = pal.accent
+		autoBtn.BackgroundColor3 = pal.panel
 		autoBtn.TextColor3 = MUTED
 	end
+	clearAutoBtn.BackgroundColor3 = pal.panel
 end
 
 local teamExpanded = false
@@ -1338,6 +1325,7 @@ addToggle(visualsPage, "SKELETON ESP", Config.SkeletonESP, 1, function(v)
 	Config.SkeletonESP = v
 	if v then
 		scanTargets()
+		pcall(renderSkeletonESP)
 	else
 		hideAllSkeletons()
 	end
@@ -1347,6 +1335,7 @@ addToggle(visualsPage, "ESP NAME/HP/STUDS", Config.InfoESP, 2, function(v)
 	Config.InfoESP = v
 	if v then
 		scanTargets()
+		pcall(renderInfoESP)
 	else
 		hideAllInfoTags()
 	end
@@ -1360,7 +1349,7 @@ addToggle(visualsPage, "AUTO REPORT HACKER", Config.AutoReportHacker, 4, functio
 	Config.AutoReportHacker = v
 end, false)
 
-local clearHackersBtn = addAction(visualsPage, "CLR HACKER FLAGS", 5, function()
+addAction(visualsPage, "CLR HACKER FLAGS", 5, function()
 	table.clear(hackerFlags)
 	table.clear(motionHistory)
 end)
@@ -1470,7 +1459,6 @@ end
 
 addAction(systemPage, "UNLOAD HUD", 5, cleanup)
 
--- Minimize / Open / Close wiring
 track(minBtn.Activated:Connect(function()
 	main.Visible = false
 	if not Config.YTMode then
@@ -1488,7 +1476,6 @@ end))
 
 track(closeBtn.Activated:Connect(cleanup))
 
--- 3-finger swipe to restore from YT Mode
 track(UserInputService.TouchStarted:Connect(function(input)
 	activeTouches[input] = true
 	swipeStartPositions[input] = input.Position
@@ -1519,7 +1506,6 @@ track(UserInputService.TouchEnded:Connect(function(input)
 	end
 end))
 
--- Dragging with viewport clamping
 local dragging = false
 local dragInput = nil
 local dragStart = Vector3.zero
@@ -1553,7 +1539,19 @@ track(UserInputService.InputChanged:Connect(function(input)
 	end
 end))
 
--- Smooth 5-second color theme shift
+local function syncAllToggleColors()
+	if toggleSyncers["AIMBOT SNAP"] then toggleSyncers["AIMBOT SNAP"](Config.Aimbot) end
+	if toggleSyncers["SMOOTH AIM"] then toggleSyncers["SMOOTH AIM"](Config.SmoothAim) end
+	if toggleSyncers["FOV CIRCLE"] then toggleSyncers["FOV CIRCLE"](Config.ShowFOV) end
+	if toggleSyncers["SKELETON ESP"] then toggleSyncers["SKELETON ESP"](Config.SkeletonESP) end
+	if toggleSyncers["ESP NAME/HP/STUDS"] then toggleSyncers["ESP NAME/HP/STUDS"](Config.InfoESP) end
+	if toggleSyncers["HACKER DETECT"] then toggleSyncers["HACKER DETECT"](Config.HackerDetect) end
+	if toggleSyncers["AUTO REPORT HACKER"] then toggleSyncers["AUTO REPORT HACKER"](Config.AutoReportHacker) end
+	if toggleSyncers["COLOR CYCLE"] then toggleSyncers["COLOR CYCLE"](Config.ColorCycleEnabled) end
+	if toggleSyncers["OPTIMISE LAG"] then toggleSyncers["OPTIMISE LAG"](Config.Optimised) end
+	if toggleSyncers["YT MODE"] then toggleSyncers["YT MODE"](Config.YTMode) end
+end
+
 local function applyPaletteColors(accentCol, panelCol)
 	for _, item in ipairs(styledStrokes) do
 		if item.stroke and item.stroke.Parent and item.role == "accent" then
@@ -1574,6 +1572,9 @@ local function applyPaletteColors(accentCol, panelCol)
 			end
 		end
 	end
+	syncAllToggleColors()
+	selectTab(Config.ActiveTab)
+	refreshTeamModeUI()
 end
 
 task.spawn(function()
@@ -1603,9 +1604,11 @@ task.spawn(function()
 					end
 				end
 			end
-			applyPaletteColors(p.accent, p.panel)
-			selectTab(Config.ActiveTab)
-			refreshTeamModeUI()
+			task.delay(1.25, function()
+				if gui and gui.Parent then
+					applyPaletteColors(p.accent, p.panel)
+				end
+			end)
 		end
 	end
 end)
@@ -1657,4 +1660,4 @@ RunService:BindToRenderStep("CyberVEX_MobileStep", Enum.RenderPriority.Camera.Va
 	pcall(renderInfoESP)
 end)
 
-print("[CyberVEX] Redesigned tabbed HUD loaded successfully.")
+print("[CyberVEX] Patched tabbed HUD loaded successfully.")
