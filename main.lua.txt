@@ -1,13 +1,15 @@
 --[[
-    CYBER//VEX — Mobile Tactical HUD (Direct Script Build)
-    Includes: Snap Aimbot, Skeleton ESP, Name/Health/Studs ESP (toggleable),
-              FOV Circle Toggle & Size Presets (120 / 240 / 360),
-              Target Part Switcher (HEAD / TORSO),
-              YT Mode (3-finger swipe restore),
-              Team Choose (Auto + Manual multi-select teammate picker),
-              Optimise Lag, Live FPS, Color Cycle Lock/Toggle + 5s Smooth Color Cycle,
-              Crosshair Visual Styles, Panel Size Presets, Reset Defaults,
-              Safe Mobile/Touch Detection, and rivals_computer99 Opponent Lockout.
+    CYBER//VEX — Mobile Tactical HUD (Tabbed Redesign)
+    Tabs: COMBAT | VISUALS | SYSTEM
+    Features: Snap Aimbot + Smooth Aim Toggle, Target Part (HEAD/TORSO),
+              FOV Circle + Radius Presets (120/240/360), Skeleton ESP,
+              Name/HP/Studs ESP ("name(hacker)" when flagged),
+              Multi-Signal Hacker Detect + Auto-Report + Clear Flags,
+              Team Choose (AUTO 5s 10-20 stud capture kept until MANUAL->AUTO,
+              INLINE MANUAL PICKER, CLR), YT Mode (3-finger swipe restore),
+              Optimise Lag, Crosshair Styles, Panel Size Presets, Color Cycle,
+              Reset Defaults, Unload HUD, Viewport Drag Clamp,
+              rivals_computer99 Lockout, and Persistent Rivals Auto-Execute.
 ]]
 
 local Players = game:GetService("Players")
@@ -16,6 +18,7 @@ local UserInputService = game:GetService("UserInputService")
 local Workspace = game:GetService("Workspace")
 local Lighting = game:GetService("Lighting")
 local TweenService = game:GetService("TweenService")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local LocalPlayer = Players.LocalPlayer
 if not LocalPlayer then
@@ -45,17 +48,24 @@ if shouldBlockDesktop() then
 end
 
 local EXCLUDED_PLAYER_NAME = "rivals_computer99"
+local NEARBY_MIN_STUDS = 10
+local NEARBY_MAX_STUDS = 20
+local AUTO_NEARBY_DURATION = 5
+local RIVALS_PLACE_ID = game.PlaceId
+local RIVALS_GAME_ID = game.GameId
+local RAW_LOADER_URL = "https://raw.githubusercontent.com/Adhil11cheq/cybervex/refs/heads/main/main.lua.txt"
 
 local PANEL_SIZES = {
-	COMPACT = { w = 252, h = 250, label = "COMPACT" },
-	MED = { w = 290, h = 285, label = "MED" },
-	LARGE = { w = 330, h = 320, label = "LARGE" },
+	COMPACT = { w = 264, h = 258 },
+	MED = { w = 304, h = 292 },
+	LARGE = { w = 344, h = 328 },
 }
 local PANEL_SIZE_ORDER = { "COMPACT", "MED", "LARGE" }
 
 local FOV_PRESETS = { 120, 240, 360 }
 local TARGET_MODES = { "HEAD", "TORSO" }
 local CROSSHAIR_STYLES = { "OFF", "DOT", "CROSS", "RING", "T-SHAPE" }
+local TABS = { "COMBAT", "VISUALS", "SYSTEM" }
 
 local PALETTES = {
 	{ accent = Color3.fromRGB(255, 45, 85), panel = Color3.fromRGB(20, 20, 28), active = Color3.fromRGB(52, 20, 32) },
@@ -66,8 +76,11 @@ local PALETTES = {
 
 local Config = {
 	Aimbot = false,
+	SmoothAim = true,
 	SkeletonESP = false,
 	InfoESP = false,
+	HackerDetect = true,
+	AutoReportHacker = true,
 	ShowFOV = false,
 	FOVIndex = 2,
 	TargetModeIndex = 1,
@@ -79,6 +92,7 @@ local Config = {
 	CrosshairIndex = 1,
 	SizeIndex = 1,
 	PaletteIndex = 1,
+	ActiveTab = "COMBAT",
 }
 
 local BONE_PAIRS = {
@@ -98,6 +112,7 @@ local BLACK = Color3.fromRGB(12, 12, 17)
 local WHITE = Color3.fromRGB(245, 245, 255)
 local MUTED = Color3.fromRGB(145, 145, 165)
 local GREEN = Color3.fromRGB(80, 255, 170)
+local AMBER = Color3.fromRGB(255, 195, 65)
 
 local function resolveGuiParent()
 	if typeof(gethui) == "function" then
@@ -122,6 +137,11 @@ local function resolveGuiParent()
 	return LocalPlayer:WaitForChild("PlayerGui")
 end
 
+-- Clean re-execution state
+pcall(function()
+	RunService:UnbindFromRenderStep("CyberVEX_MobileStep")
+end)
+
 local guiParent = resolveGuiParent()
 local old = guiParent:FindFirstChild("CyberVEX_Mobile")
 if old then
@@ -139,8 +159,15 @@ local cachedTargets = {}
 local activeTouches = {}
 local swipeThreePlusReached = false
 local swipeStartPositions = {}
+local hackerFlags = {}
+local reportedKeys = {}
+local motionHistory = {}
 local lastScan = 0
 local toggleSyncers = {}
+local tabPages = {}
+local tabButtons = {}
+local autoCaptureUntil = os.clock() + AUTO_NEARBY_DURATION
+local hadManualSinceLastAuto = false
 
 local function track(conn)
 	table.insert(connections, conn)
@@ -182,6 +209,46 @@ local function registerThemeObject(obj, role)
 	end
 end
 
+local function setupRivalsAutoExecute()
+	local queueFn = (typeof(queue_on_teleport) == "function" and queue_on_teleport)
+		or (typeof(queueonteleport) == "function" and queueonteleport)
+		or (syn and typeof(syn.queue_on_teleport) == "function" and syn.queue_on_teleport)
+	if not queueFn then
+		return
+	end
+
+	local payload = string.format([[
+		local sameGame = (%d ~= 0 and game.GameId == %d) or (game.PlaceId == %d)
+		if sameGame then
+			task.spawn(function()
+				if not game:IsLoaded() then
+					game.Loaded:Wait()
+				end
+				task.wait(1.5)
+				pcall(function()
+					loadstring(game:HttpGet(%q))()
+				end)
+			end)
+		end
+	]], RIVALS_GAME_ID, RIVALS_GAME_ID, RIVALS_PLACE_ID, RAW_LOADER_URL)
+
+	pcall(function()
+		queueFn(payload)
+	end)
+end
+
+setupRivalsAutoExecute()
+track(LocalPlayer.OnTeleport:Connect(function()
+	setupRivalsAutoExecute()
+end))
+task.spawn(function()
+	while LocalPlayer.Parent do
+		task.wait(10)
+		if not LocalPlayer.Parent then break end
+		setupRivalsAutoExecute()
+	end
+end)
+
 local function isExcludedName(str)
 	if type(str) ~= "string" then return false end
 	return string.lower(str) == string.lower(EXCLUDED_PLAYER_NAME)
@@ -201,14 +268,159 @@ local function isExcludedModel(model)
 	return isExcludedPlayer(plr)
 end
 
--- Returns true when rivals_computer99 is present as an opponent (or in match)
+local function getCharacterRoot(char)
+	if not char then return nil end
+	local root = char:FindFirstChild("HumanoidRootPart") or char:FindFirstChild("UpperTorso") or char:FindFirstChild("Head")
+	if root and root:IsA("BasePart") then
+		return root
+	end
+	return nil
+end
+
+local function getTargetKey(model, plr)
+	if plr then
+		return "PLR_" .. plr.Name
+	end
+	return "MDL_" .. tostring(model:GetDebugId())
+end
+
+local function trySubmitAutoReport(plr, reasonText)
+	if not Config.AutoReportHacker or not plr or plr == LocalPlayer then
+		return
+	end
+	local key = "PLR_" .. plr.Name
+	if reportedKeys[key] then
+		return
+	end
+	reportedKeys[key] = true
+
+	pcall(function()
+		if typeof(Players.ReportAbuse) == "function" then
+			Players:ReportAbuse(plr, Enum.ReportAbuseType.Cheating or "Cheating", reasonText or "Abnormal movement/exploitation")
+		end
+	end)
+
+	pcall(function()
+		for _, desc in ipairs(ReplicatedStorage:GetDescendants()) do
+			if desc:IsA("RemoteEvent") and string.find(string.lower(desc.Name), "report") then
+				pcall(function()
+					desc:FireServer(plr, reasonText or "Cheating")
+				end)
+			end
+		end
+	end)
+end
+
+local function evaluateHackerBehavior(model, root, hum, plr, now)
+	if not Config.HackerDetect or not model or not root or not hum then
+		return false
+	end
+	if hum.Health <= 0 or hum:GetState() == Enum.HumanoidStateType.Dead then
+		return false
+	end
+
+	local key = getTargetKey(model, plr)
+	if hackerFlags[key] then
+		return true
+	end
+
+	local pos = root.Position
+	local prev = motionHistory[key]
+	if not prev then
+		motionHistory[key] = { pos = pos, time = now, score = 0 }
+		return false
+	end
+
+	local dt = math.max(0.05, now - prev.time)
+	local vertDelta = pos.Y - prev.pos.Y
+	local totalDelta = (pos - prev.pos).Magnitude
+	local speed = totalDelta / dt
+
+	local maxExpectedSpeed = math.max(36, (hum.WalkSpeed > 0 and hum.WalkSpeed * 2.15) or 42)
+	local suspicious = false
+
+	if speed > maxExpectedSpeed and totalDelta > 8 then
+		suspicious = true
+	elseif totalDelta > 28 and dt < 0.55 then
+		suspicious = true
+	elseif math.abs(vertDelta) > 22 and dt < 0.65 and hum.JumpHeight <= 15 then
+		suspicious = true
+	elseif hum.PlatformStand and speed > 18 then
+		suspicious = true
+	end
+
+	if suspicious then
+		prev.score = (prev.score or 0) + 1
+	else
+		prev.score = math.max(0, (prev.score or 0) - 0.35)
+	end
+
+	prev.pos = pos
+	prev.time = now
+
+	if prev.score >= 2 then
+		hackerFlags[key] = true
+		if plr then
+			trySubmitAutoReport(plr, "Abnormal movement speed / displacement detected")
+		end
+		return true
+	end
+
+	return false
+end
+
+local function isHackerTarget(model, plr)
+	if not Config.HackerDetect then
+		return false
+	end
+	return hackerFlags[getTargetKey(model, plr)] == true
+end
+
+local function startAutoNearbyWindow(resetPrevious)
+	if resetPrevious then
+		table.clear(Config.SelectedTeammates)
+	end
+	autoCaptureUntil = os.clock() + AUTO_NEARBY_DURATION
+end
+
+local function updateAutoNearbyTeammates()
+	if Config.TeamMode ~= "AUTO" then
+		return
+	end
+	if os.clock() > autoCaptureUntil then
+		return
+	end
+
+	local myRoot = getCharacterRoot(LocalPlayer.Character)
+	if not myRoot then
+		return
+	end
+
+	for _, plr in ipairs(Players:GetPlayers()) do
+		if plr ~= LocalPlayer and not isExcludedPlayer(plr) then
+			local otherRoot = getCharacterRoot(plr.Character)
+			if otherRoot then
+				local dist = (otherRoot.Position - myRoot.Position).Magnitude
+				if dist >= NEARBY_MIN_STUDS and dist <= NEARBY_MAX_STUDS then
+					Config.SelectedTeammates[plr.Name] = true
+				end
+			end
+		end
+	end
+end
+
+local function isMarkedTeammate(plr)
+	return plr and Config.SelectedTeammates[plr.Name] == true
+end
+
 local function isRivalsComputerOpponent()
 	for _, plr in ipairs(Players:GetPlayers()) do
 		if plr ~= LocalPlayer and isExcludedPlayer(plr) then
+			if isMarkedTeammate(plr) then
+				return false
+			end
 			if Config.TeamMode == "MANUAL" then
-				if not Config.SelectedTeammates[plr.Name] then
-					return true
-				end
+				return true
 			else
 				if not (LocalPlayer.Team and plr.Team and plr.Team == LocalPlayer.Team) then
 					return true
@@ -261,10 +473,11 @@ local function isEnemyModel(model)
 	end
 
 	local plr = Players:GetPlayerFromCharacter(model)
+	if plr and isMarkedTeammate(plr) then
+		return false
+	end
+
 	if Config.TeamMode == "MANUAL" then
-		if plr and Config.SelectedTeammates[plr.Name] then
-			return false
-		end
 		return true
 	end
 
@@ -293,6 +506,7 @@ local function scanTargets()
 	local list = {}
 	local myChar = LocalPlayer.Character
 	local candidates = getPreferredPartCandidates()
+	local now = os.clock()
 
 	for _, obj in ipairs(Workspace:GetDescendants()) do
 		if obj:IsA("Model") and obj ~= myChar and not isExcludedModel(obj) then
@@ -306,13 +520,16 @@ local function scanTargets()
 						break
 					end
 				end
-				local root = obj:FindFirstChild("HumanoidRootPart") or obj:FindFirstChild("UpperTorso") or obj:FindFirstChild("Head")
-				if chosenPart and root and root:IsA("BasePart") then
+				local root = getCharacterRoot(obj)
+				if chosenPart and root then
+					local plr = Players:GetPlayerFromCharacter(obj)
+					evaluateHackerBehavior(obj, root, hum, plr, now)
 					table.insert(list, {
 						model = obj,
 						part = chosenPart,
 						root = root,
 						humanoid = hum,
+						player = plr,
 					})
 				end
 			end
@@ -411,6 +628,17 @@ local function applyOptimisation(enabled)
 			end
 		end
 	end
+end
+
+local function clampToViewport(frame, offsetX, offsetY)
+	local vp = Camera and Camera.ViewportSize or Vector2.new(1280, 720)
+	local w = frame.AbsoluteSize.X > 0 and frame.AbsoluteSize.X or frame.Size.X.Offset
+	local h = frame.AbsoluteSize.Y > 0 and frame.AbsoluteSize.Y or frame.Size.Y.Offset
+	local maxX = math.max(8, vp.X - w - 8)
+	local maxY = math.max(8, vp.Y - h - 8)
+	local clampedX = math.clamp(offsetX, 8, maxX)
+	local clampedY = math.clamp(offsetY, 8, maxY)
+	frame.Position = UDim2.fromOffset(clampedX, clampedY)
 end
 
 local gui = make("ScreenGui", {
@@ -536,137 +764,6 @@ local function applyCrosshairVisual()
 	chRing.Visible = (style == "RING")
 end
 
-local previewModal = make("Frame", {
-	Name = "CrosshairPreviewBox",
-	Size = UDim2.fromOffset(210, 152),
-	Position = UDim2.new(0.5, -105, 0.5, -76),
-	BackgroundColor3 = BLACK,
-	BorderSizePixel = 0,
-	Visible = false,
-	ZIndex = 20,
-}, gui)
-addCorner(previewModal, 7)
-addStroke(previewModal, PALETTES[1].accent, 1.3, "accent")
-registerThemeObject(previewModal, "panel")
-
-make("TextLabel", {
-	Size = UDim2.new(1, -28, 0, 24),
-	Position = UDim2.fromOffset(6, 0),
-	BackgroundTransparency = 1,
-	Text = "CROSSHAIRS",
-	TextColor3 = WHITE,
-	Font = Enum.Font.Code,
-	TextSize = 10,
-	TextXAlignment = Enum.TextXAlignment.Left,
-	ZIndex = 21,
-}, previewModal)
-
-local closePreviewBtn = make("TextButton", {
-	Size = UDim2.fromOffset(20, 18),
-	Position = UDim2.new(1, -23, 0, 3),
-	BackgroundColor3 = PALETTES[1].panel,
-	Text = "x",
-	TextColor3 = PALETTES[1].accent,
-	Font = Enum.Font.Code,
-	TextSize = 10,
-	ZIndex = 21,
-}, previewModal)
-addCorner(closePreviewBtn, 4)
-addStroke(closePreviewBtn, PALETTES[1].accent, 1, "accent")
-
-local previewGrid = make("Frame", {
-	Size = UDim2.new(1, -12, 1, -30),
-	Position = UDim2.fromOffset(6, 26),
-	BackgroundTransparency = 1,
-	ZIndex = 21,
-}, previewModal)
-
-make("UIGridLayout", {
-	CellSize = UDim2.fromOffset(62, 54),
-	CellPadding = UDim2.fromOffset(5, 5),
-	FillDirectionMaxCells = 3,
-	SortOrder = Enum.SortOrder.LayoutOrder,
-}, previewGrid)
-
-local function buildCrosshairPreviewCards()
-	for _, child in ipairs(previewGrid:GetChildren()) do
-		if child:IsA("TextButton") then
-			child:Destroy()
-		end
-	end
-
-	for idx, styleName in ipairs(CROSSHAIR_STYLES) do
-		local selected = (Config.CrosshairIndex == idx)
-		local card = make("TextButton", {
-			Size = UDim2.fromOffset(62, 54),
-			BackgroundColor3 = selected and PALETTES[Config.PaletteIndex].active or PALETTES[Config.PaletteIndex].panel,
-			Text = "",
-			AutoButtonColor = false,
-			ZIndex = 22,
-		}, previewGrid)
-		addCorner(card, 5)
-		addStroke(card, selected and GREEN or PALETTES[Config.PaletteIndex].accent, selected and 1.5 or 1, selected and nil or "accent")
-
-		local artBox = make("Frame", {
-			Size = UDim2.new(1, 0, 0, 34),
-			Position = UDim2.fromOffset(0, 2),
-			BackgroundTransparency = 1,
-			ZIndex = 23,
-		}, card)
-
-		if styleName == "DOT" or styleName == "CROSS" or styleName == "RING" then
-			local d = make("Frame", {
-				Size = UDim2.fromOffset(4, 4),
-				Position = UDim2.new(0.5, -2, 0.5, -2),
-				BackgroundColor3 = GREEN,
-				BorderSizePixel = 0,
-				ZIndex = 24,
-			}, artBox)
-			addCorner(d, 99)
-		end
-		if styleName == "CROSS" then
-			make("Frame", { Size = UDim2.fromOffset(2, 7), Position = UDim2.new(0.5, -1, 0.5, -11), BackgroundColor3 = GREEN, BorderSizePixel = 0, ZIndex = 24 }, artBox)
-			make("Frame", { Size = UDim2.fromOffset(2, 7), Position = UDim2.new(0.5, -1, 0.5, 4), BackgroundColor3 = GREEN, BorderSizePixel = 0, ZIndex = 24 }, artBox)
-			make("Frame", { Size = UDim2.fromOffset(7, 2), Position = UDim2.new(0.5, -11, 0.5, -1), BackgroundColor3 = GREEN, BorderSizePixel = 0, ZIndex = 24 }, artBox)
-			make("Frame", { Size = UDim2.fromOffset(7, 2), Position = UDim2.new(0.5, 4, 0.5, -1), BackgroundColor3 = GREEN, BorderSizePixel = 0, ZIndex = 24 }, artBox)
-		elseif styleName == "T-SHAPE" then
-			make("Frame", { Size = UDim2.fromOffset(2, 7), Position = UDim2.new(0.5, -1, 0.5, 3), BackgroundColor3 = GREEN, BorderSizePixel = 0, ZIndex = 24 }, artBox)
-			make("Frame", { Size = UDim2.fromOffset(7, 2), Position = UDim2.new(0.5, -10, 0.5, -1), BackgroundColor3 = GREEN, BorderSizePixel = 0, ZIndex = 24 }, artBox)
-			make("Frame", { Size = UDim2.fromOffset(7, 2), Position = UDim2.new(0.5, 3, 0.5, -1), BackgroundColor3 = GREEN, BorderSizePixel = 0, ZIndex = 24 }, artBox)
-		elseif styleName == "RING" then
-			local r = make("Frame", {
-				Size = UDim2.fromOffset(16, 16),
-				Position = UDim2.new(0.5, -8, 0.5, -8),
-				BackgroundTransparency = 1,
-				ZIndex = 24,
-			}, artBox)
-			addCorner(r, 99)
-			addStroke(r, GREEN, 1.3, nil)
-		end
-
-		make("TextLabel", {
-			Size = UDim2.new(1, 0, 0, 14),
-			Position = UDim2.new(0, 0, 1, -15),
-			BackgroundTransparency = 1,
-			Text = styleName,
-			TextColor3 = selected and GREEN or WHITE,
-			Font = Enum.Font.Code,
-			TextSize = 8,
-			ZIndex = 23,
-		}, card)
-
-		track(card.Activated:Connect(function()
-			Config.CrosshairIndex = idx
-			applyCrosshairVisual()
-			buildCrosshairPreviewCards()
-		end))
-	end
-end
-
-track(closePreviewBtn.Activated:Connect(function()
-	previewModal.Visible = false
-end))
-
 local function getSkeletonLine(index)
 	local line = skeletonLines[index]
 	if not line then
@@ -690,7 +787,7 @@ local function getInfoTag(index)
 			BackgroundTransparency = 0.25,
 			BorderSizePixel = 0,
 			AnchorPoint = Vector2.new(0.5, 1),
-			Size = UDim2.fromOffset(150, 16),
+			Size = UDim2.fromOffset(172, 16),
 			Text = "",
 			TextColor3 = WHITE,
 			Font = Enum.Font.Code,
@@ -759,6 +856,7 @@ local function renderInfoESP()
 		local model = entry.model
 		local root = entry.root
 		local hum = entry.humanoid
+		local plr = entry.player
 		if model and model.Parent and root and root.Parent and hum and hum.Health > 0 and not isExcludedModel(model) then
 			local head = model:FindFirstChild("Head")
 			local anchorPos = head and head:IsA("BasePart") and (head.Position + Vector3.new(0, 1.35, 0)) or (root.Position + Vector3.new(0, 2.4, 0))
@@ -767,14 +865,15 @@ local function renderInfoESP()
 				local studs = math.floor((root.Position - camPos).Magnitude + 0.5)
 				local hp = math.floor(hum.Health + 0.5)
 				local maxHp = math.max(1, math.floor(hum.MaxHealth + 0.5))
-				local plr = Players:GetPlayerFromCharacter(model)
-				local labelName = plr and plr.DisplayName or model.Name
+				local baseName = plr and plr.DisplayName or model.Name
+				local isHacker = isHackerTarget(model, plr)
+				local displayLabel = isHacker and (baseName .. "(hacker)") or baseName
 
 				tagIndex += 1
 				local tag = getInfoTag(tagIndex)
 				tag.Position = UDim2.fromOffset(screenPos.X, screenPos.Y)
-				tag.Text = string.format("%s | HP:%d/%d | %dst", labelName, hp, maxHp, studs)
-				tag.TextColor3 = (hp / maxHp) > 0.45 and WHITE or PALETTES[Config.PaletteIndex].accent
+				tag.Text = string.format("%s %d/%d %dst", displayLabel, hp, maxHp, studs)
+				tag.TextColor3 = isHacker and AMBER or ((hp / maxHp) > 0.45 and WHITE or PALETTES[Config.PaletteIndex].accent)
 				tag.Visible = true
 			end
 		end
@@ -785,130 +884,10 @@ local function renderInfoESP()
 	end
 end
 
-local pickerPanel = make("Frame", {
-	Name = "TeamPickerLeft",
-	Size = UDim2.fromOffset(165, 210),
-	Position = UDim2.new(0, 10, 0.5, -105),
-	BackgroundColor3 = BLACK,
-	BorderSizePixel = 0,
-	ClipsDescendants = true,
-	Visible = false,
-	ZIndex = 12,
-}, gui)
-addCorner(pickerPanel, 7)
-addStroke(pickerPanel, PALETTES[1].accent, 1.2, "accent")
-
-local pickerHeader = make("Frame", {
-	Size = UDim2.new(1, 0, 0, 26),
-	BackgroundColor3 = PALETTES[1].panel,
-	BorderSizePixel = 0,
-	ZIndex = 13,
-}, pickerPanel)
-registerThemeObject(pickerHeader, "panel")
-
-local pickerTitle = make("TextLabel", {
-	Size = UDim2.new(1, -28, 1, 0),
-	Position = UDim2.fromOffset(6, 0),
-	BackgroundTransparency = 1,
-	Text = "TEAMMATES",
-	TextColor3 = PALETTES[1].accent,
-	Font = Enum.Font.Code,
-	TextSize = 11,
-	TextXAlignment = Enum.TextXAlignment.Left,
-	ZIndex = 13,
-}, pickerHeader)
-registerThemeObject(pickerTitle, "accent")
-
-local closePickerBtn = make("TextButton", {
-	Size = UDim2.fromOffset(20, 20),
-	Position = UDim2.new(1, -23, 0, 3),
-	BackgroundColor3 = BLACK,
-	Text = "x",
-	TextColor3 = PALETTES[1].accent,
-	Font = Enum.Font.Code,
-	TextSize = 11,
-	ZIndex = 13,
-}, pickerHeader)
-addCorner(closePickerBtn, 4)
-addStroke(closePickerBtn, PALETTES[1].accent, 1, "accent")
-registerThemeObject(closePickerBtn, "accent")
-
-local pickerScroll = make("ScrollingFrame", {
-	Size = UDim2.new(1, -8, 1, -32),
-	Position = UDim2.fromOffset(4, 29),
-	BackgroundTransparency = 1,
-	BorderSizePixel = 0,
-	ScrollBarThickness = 2,
-	CanvasSize = UDim2.new(0, 0, 0, 0),
-	AutomaticCanvasSize = Enum.AutomaticSize.Y,
-	ZIndex = 13,
-}, pickerPanel)
-
-make("UIListLayout", {
-	Padding = UDim.new(0, 4),
-	SortOrder = Enum.SortOrder.LayoutOrder,
-}, pickerScroll)
-
-local function refreshPickerList()
-	for _, child in ipairs(pickerScroll:GetChildren()) do
-		if child:IsA("TextButton") then
-			child:Destroy()
-		end
-	end
-
-	for _, plr in ipairs(Players:GetPlayers()) do
-		if plr ~= LocalPlayer and not isExcludedPlayer(plr) then
-			local isTeammate = (Config.SelectedTeammates[plr.Name] == true)
-			local row = make("TextButton", {
-				Size = UDim2.new(1, -2, 0, 24),
-				BackgroundColor3 = isTeammate and PALETTES[Config.PaletteIndex].active or PALETTES[Config.PaletteIndex].panel,
-				Text = (isTeammate and "[✓] " or "[ ] ") .. plr.DisplayName,
-				TextColor3 = isTeammate and GREEN or WHITE,
-				Font = Enum.Font.Code,
-				TextSize = 10,
-				TextXAlignment = Enum.TextXAlignment.Left,
-				TextTruncate = Enum.TextTruncate.AtEnd,
-				ZIndex = 14,
-			}, pickerScroll)
-			addCorner(row, 4)
-			addStroke(row, isTeammate and GREEN or PALETTES[Config.PaletteIndex].accent, 1, isTeammate and nil or "accent")
-
-			track(row.Activated:Connect(function()
-				if Config.SelectedTeammates[plr.Name] then
-					Config.SelectedTeammates[plr.Name] = nil
-				else
-					Config.SelectedTeammates[plr.Name] = true
-				end
-				Config.TeamMode = "MANUAL"
-				enforceOpponentLockout()
-				scanTargets()
-				refreshPickerList()
-			end))
-		end
-	end
-end
-
-track(closePickerBtn.Activated:Connect(function()
-	pickerPanel.Visible = false
-end))
-
-track(Players.PlayerAdded:Connect(function()
-	enforceOpponentLockout()
-	if pickerPanel.Visible then refreshPickerList() end
-end))
-
-track(Players.PlayerRemoving:Connect(function(plr)
-	if Config.SelectedTeammates[plr.Name] then
-		Config.SelectedTeammates[plr.Name] = nil
-	end
-	enforceOpponentLockout()
-	scanTargets()
-	if pickerPanel.Visible then refreshPickerList() end
-end))
-
+-- Floating minimized VEX button
 local floating = make("TextButton", {
-	Size = UDim2.fromOffset(40, 32),
-	Position = UDim2.new(0, 10, 0.35, 0),
+	Size = UDim2.fromOffset(44, 34),
+	Position = UDim2.fromOffset(12, 220),
 	BackgroundColor3 = PALETTES[1].panel,
 	Text = "VEX",
 	TextColor3 = PALETTES[1].accent,
@@ -917,26 +896,28 @@ local floating = make("TextButton", {
 	Visible = true,
 	ZIndex = 10,
 }, gui)
-addCorner(floating, 5)
+addCorner(floating, 6)
 addStroke(floating, PALETTES[1].accent, 1.4, "accent")
 registerThemeObject(floating, "panel")
 registerThemeObject(floating, "accent")
 
+-- Main HUD panel (starts closed; opens from VEX button)
 local sizePreset = PANEL_SIZES.COMPACT
 local main = make("Frame", {
 	Size = UDim2.fromOffset(sizePreset.w, sizePreset.h),
-	Position = UDim2.new(0.5, -sizePreset.w * 0.5, 0.5, -sizePreset.h * 0.5),
+	Position = UDim2.fromOffset(180, 120),
 	BackgroundColor3 = BLACK,
 	BorderSizePixel = 0,
 	ClipsDescendants = true,
 	Visible = false,
 	ZIndex = 9,
 }, gui)
-addCorner(main, 7)
-addStroke(main, PALETTES[1].accent, 1.2, "accent")
+addCorner(main, 8)
+addStroke(main, PALETTES[1].accent, 1.3, "accent")
 
+-- Clean top bar: Title | FPS | - | x
 local header = make("Frame", {
-	Size = UDim2.new(1, 0, 0, 28),
+	Size = UDim2.new(1, 0, 0, 30),
 	BackgroundColor3 = PALETTES[1].panel,
 	BorderSizePixel = 0,
 	ZIndex = 10,
@@ -944,46 +925,46 @@ local header = make("Frame", {
 registerThemeObject(header, "panel")
 
 local titleLbl = make("TextLabel", {
-	Size = UDim2.new(0.58, 0, 1, 0),
-	Position = UDim2.fromOffset(7, 0),
+	Size = UDim2.new(0.56, 0, 1, 0),
+	Position = UDim2.fromOffset(8, 0),
 	BackgroundTransparency = 1,
 	Text = "VEX // MOBILE",
 	TextColor3 = PALETTES[1].accent,
 	Font = Enum.Font.Code,
-	TextSize = 10,
+	TextSize = 11,
 	TextXAlignment = Enum.TextXAlignment.Left,
 	ZIndex = 10,
 }, header)
 registerThemeObject(titleLbl, "accent")
 
 local fpsLabel = make("TextLabel", {
-	Size = UDim2.new(0.24, 0, 1, 0),
+	Size = UDim2.new(0.22, 0, 1, 0),
 	Position = UDim2.new(0.56, 0, 0, 0),
 	BackgroundTransparency = 1,
 	Text = "FPS:--",
 	TextColor3 = GREEN,
 	Font = Enum.Font.Code,
-	TextSize = 9,
+	TextSize = 10,
 	TextXAlignment = Enum.TextXAlignment.Right,
 	ZIndex = 10,
 }, header)
 
 local minBtn = make("TextButton", {
-	Size = UDim2.fromOffset(20, 20),
-	Position = UDim2.new(1, -46, 0, 4),
+	Size = UDim2.fromOffset(22, 22),
+	Position = UDim2.new(1, -50, 0, 4),
 	BackgroundColor3 = BLACK,
 	Text = "-",
 	TextColor3 = WHITE,
 	Font = Enum.Font.Code,
-	TextSize = 12,
+	TextSize = 13,
 	ZIndex = 10,
 }, header)
 addCorner(minBtn, 4)
 addStroke(minBtn, PALETTES[1].accent, 1, "accent")
 
 local closeBtn = make("TextButton", {
-	Size = UDim2.fromOffset(20, 20),
-	Position = UDim2.new(1, -24, 0, 4),
+	Size = UDim2.fromOffset(22, 22),
+	Position = UDim2.new(1, -26, 0, 4),
 	BackgroundColor3 = BLACK,
 	Text = "x",
 	TextColor3 = PALETTES[1].accent,
@@ -995,34 +976,83 @@ addCorner(closeBtn, 4)
 addStroke(closeBtn, PALETTES[1].accent, 1, "accent")
 registerThemeObject(closeBtn, "accent")
 
-local listHolder = make("ScrollingFrame", {
-	Size = UDim2.new(1, -10, 1, -34),
-	Position = UDim2.fromOffset(5, 31),
+-- 3-Tab Navigation Bar: COMBAT | VISUALS | SYSTEM
+local tabBar = make("Frame", {
+	Size = UDim2.new(1, -10, 0, 24),
+	Position = UDim2.fromOffset(5, 34),
 	BackgroundTransparency = 1,
-	BorderSizePixel = 0,
-	ScrollBarThickness = 2,
-	CanvasSize = UDim2.new(0, 0, 0, 0),
-	AutomaticCanvasSize = Enum.AutomaticSize.Y,
 	ZIndex = 10,
 }, main)
 
-make("UIListLayout", {
-	Padding = UDim.new(0, 4),
-	SortOrder = Enum.SortOrder.LayoutOrder,
-}, listHolder)
+local function selectTab(tabName)
+	Config.ActiveTab = tabName
+	for name, page in pairs(tabPages) do
+		page.Visible = (name == tabName)
+	end
+	for name, btn in pairs(tabButtons) do
+		local isSel = (name == tabName)
+		btn.BackgroundColor3 = isSel and PALETTES[Config.PaletteIndex].active or PALETTES[Config.PaletteIndex].panel
+		btn.TextColor3 = isSel and PALETTES[Config.PaletteIndex].accent or MUTED
+	end
+end
+
+for idx, tabName in ipairs(TABS) do
+	local widthScale = 1 / #TABS
+	local tBtn = make("TextButton", {
+		Size = UDim2.new(widthScale, -3, 1, 0),
+		Position = UDim2.new((idx - 1) * widthScale, 2, 0, 0),
+		BackgroundColor3 = (idx == 1) and PALETTES[1].active or PALETTES[1].panel,
+		Text = tabName,
+		TextColor3 = (idx == 1) and PALETTES[1].accent or MUTED,
+		Font = Enum.Font.Code,
+		TextSize = 9,
+		AutoButtonColor = false,
+		ZIndex = 10,
+	}, tabBar)
+	addCorner(tBtn, 4)
+	addStroke(tBtn, PALETTES[1].accent, 1, "accent")
+	tabButtons[tabName] = tBtn
+
+	local page = make("ScrollingFrame", {
+		Name = "Page_" .. tabName,
+		Size = UDim2.new(1, -10, 1, -64),
+		Position = UDim2.fromOffset(5, 61),
+		BackgroundTransparency = 1,
+		BorderSizePixel = 0,
+		ScrollBarThickness = 2,
+		CanvasSize = UDim2.new(0, 0, 0, 0),
+		AutomaticCanvasSize = Enum.AutomaticSize.Y,
+		Visible = (idx == 1),
+		ZIndex = 10,
+	}, main)
+	make("UIListLayout", {
+		Padding = UDim.new(0, 4),
+		SortOrder = Enum.SortOrder.LayoutOrder,
+	}, page)
+	tabPages[tabName] = page
+
+	track(tBtn.Activated:Connect(function()
+		selectTab(tabName)
+	end))
+end
 
 local function applyPanelSize()
 	local preset = PANEL_SIZES[PANEL_SIZE_ORDER[Config.SizeIndex]] or PANEL_SIZES.COMPACT
-	TweenService:Create(main, TweenInfo.new(0.2, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+	local tween = TweenService:Create(main, TweenInfo.new(0.18, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
 		Size = UDim2.fromOffset(preset.w, preset.h),
-		Position = UDim2.new(0.5, -preset.w * 0.5, 0.5, -preset.h * 0.5),
-	}):Play()
+	})
+	tween:Play()
+	task.delay(0.2, function()
+		if main and main.Parent then
+			clampToViewport(main, main.Position.X.Offset, main.Position.Y.Offset)
+		end
+	end)
 end
 
-local function addToggle(labelText, initial, order, onChanged, requiresOpponentClear)
+local function addToggle(parentPage, labelText, initial, order, onChanged, requiresOpponentClear)
 	local state = initial
 	local btn = make("TextButton", {
-		Size = UDim2.new(1, -2, 0, 24),
+		Size = UDim2.new(1, -2, 0, 25),
 		BackgroundColor3 = state and PALETTES[1].active or PALETTES[1].panel,
 		Text = string.format(" %s : %s", labelText, state and "ON" or "OFF"),
 		TextColor3 = state and PALETTES[1].accent or MUTED,
@@ -1031,7 +1061,7 @@ local function addToggle(labelText, initial, order, onChanged, requiresOpponentC
 		TextXAlignment = Enum.TextXAlignment.Left,
 		LayoutOrder = order,
 		ZIndex = 10,
-	}, listHolder)
+	}, parentPage)
 	addCorner(btn, 4)
 	addStroke(btn, PALETTES[1].accent, 1, "accent")
 	registerThemeObject(btn, "panel")
@@ -1057,9 +1087,9 @@ local function addToggle(labelText, initial, order, onChanged, requiresOpponentC
 	return sync
 end
 
-local function addAction(labelText, order, onClick)
+local function addAction(parentPage, labelText, order, onClick)
 	local btn = make("TextButton", {
-		Size = UDim2.new(1, -2, 0, 24),
+		Size = UDim2.new(1, -2, 0, 25),
 		BackgroundColor3 = PALETTES[1].panel,
 		Text = " " .. labelText,
 		TextColor3 = WHITE,
@@ -1068,7 +1098,7 @@ local function addAction(labelText, order, onClick)
 		TextXAlignment = Enum.TextXAlignment.Left,
 		LayoutOrder = order,
 		ZIndex = 10,
-	}, listHolder)
+	}, parentPage)
 	addCorner(btn, 4)
 	addStroke(btn, PALETTES[1].accent, 1, "accent")
 	registerThemeObject(btn, "panel")
@@ -1079,65 +1109,54 @@ local function addAction(labelText, order, onClick)
 	return btn
 end
 
-addToggle("AIMBOT SNAP", Config.Aimbot, 1, function(v)
+-- ================= COMBAT TAB =================
+local combatPage = tabPages.COMBAT
+
+addToggle(combatPage, "AIMBOT SNAP", Config.Aimbot, 1, function(v)
 	Config.Aimbot = v
 	if v then scanTargets() end
 end, true)
 
-local targetPartBtn = addAction("TARGET PART : " .. TARGET_MODES[Config.TargetModeIndex], 2, nil)
+addToggle(combatPage, "SMOOTH AIM", Config.SmoothAim, 2, function(v)
+	Config.SmoothAim = v
+end, false)
+
+local targetPartBtn = addAction(combatPage, "TARGET PART : " .. TARGET_MODES[Config.TargetModeIndex], 3, nil)
 track(targetPartBtn.Activated:Connect(function()
 	Config.TargetModeIndex = (Config.TargetModeIndex % #TARGET_MODES) + 1
 	targetPartBtn.Text = " TARGET PART : " .. TARGET_MODES[Config.TargetModeIndex]
 	scanTargets()
 end))
 
-addToggle("FOV CIRCLE", Config.ShowFOV, 3, function(v)
+addToggle(combatPage, "FOV CIRCLE", Config.ShowFOV, 4, function(v)
 	Config.ShowFOV = v
 	updateFOVCircle()
 end, false)
 
-local fovSizeBtn = addAction("FOV RADIUS : " .. tostring(getFOVRadius()), 4, nil)
+local fovSizeBtn = addAction(combatPage, "FOV RADIUS : " .. tostring(getFOVRadius()), 5, nil)
 track(fovSizeBtn.Activated:Connect(function()
 	Config.FOVIndex = (Config.FOVIndex % #FOV_PRESETS) + 1
 	fovSizeBtn.Text = " FOV RADIUS : " .. tostring(getFOVRadius())
 	updateFOVCircle()
 end))
 
-addToggle("SKELETON ESP", Config.SkeletonESP, 5, function(v)
-	Config.SkeletonESP = v
-	if v then
-		scanTargets()
-	else
-		hideAllSkeletons()
-	end
-end, true)
-
-addToggle("ESP NAME/HP/STUDS", Config.InfoESP, 6, function(v)
-	Config.InfoESP = v
-	if v then
-		scanTargets()
-	else
-		hideAllInfoTags()
-	end
-end, true)
-
-local teamChooseBtn = addAction("TEAM CHOOSE : AUTO", 7, nil)
+local teamChooseBtn = addAction(combatPage, "TEAM CHOOSE : AUTO", 6, nil)
 local subTeamRow = make("Frame", {
 	Size = UDim2.new(1, -2, 0, 24),
 	BackgroundTransparency = 1,
 	Visible = false,
-	LayoutOrder = 8,
+	LayoutOrder = 7,
 	ZIndex = 10,
-}, listHolder)
+}, combatPage)
 
 local autoBtn = make("TextButton", {
-	Size = UDim2.new(0.49, -1, 1, 0),
+	Size = UDim2.new(0.35, -1, 1, 0),
 	Position = UDim2.fromScale(0, 0),
 	BackgroundColor3 = PALETTES[1].active,
 	Text = " AUTO",
 	TextColor3 = GREEN,
 	Font = Enum.Font.Code,
-	TextSize = 9,
+	TextSize = 8,
 	TextXAlignment = Enum.TextXAlignment.Left,
 	ZIndex = 10,
 }, subTeamRow)
@@ -1145,19 +1164,117 @@ addCorner(autoBtn, 4)
 addStroke(autoBtn, GREEN, 1, nil)
 
 local manualBtn = make("TextButton", {
-	Size = UDim2.new(0.49, -1, 1, 0),
-	Position = UDim2.new(0.51, 1, 0, 0),
+	Size = UDim2.new(0.35, -1, 1, 0),
+	Position = UDim2.new(0.355, 0, 0, 0),
 	BackgroundColor3 = PALETTES[1].panel,
 	Text = " MANUAL",
 	TextColor3 = WHITE,
 	Font = Enum.Font.Code,
-	TextSize = 9,
+	TextSize = 8,
 	TextXAlignment = Enum.TextXAlignment.Left,
 	ZIndex = 10,
 }, subTeamRow)
 addCorner(manualBtn, 4)
 addStroke(manualBtn, PALETTES[1].accent, 1, "accent")
 registerThemeObject(manualBtn, "panel")
+
+local clearAutoBtn = make("TextButton", {
+	Size = UDim2.new(0.28, 0, 1, 0),
+	Position = UDim2.new(0.715, 0, 0, 0),
+	BackgroundColor3 = PALETTES[1].panel,
+	Text = " CLR",
+	TextColor3 = AMBER,
+	Font = Enum.Font.Code,
+	TextSize = 8,
+	TextXAlignment = Enum.TextXAlignment.Left,
+	ZIndex = 10,
+}, subTeamRow)
+addCorner(clearAutoBtn, 4)
+addStroke(clearAutoBtn, PALETTES[1].accent, 1, "accent")
+registerThemeObject(clearAutoBtn, "panel")
+
+-- Inline teammate list inside COMBAT tab (no screen-blocking modal)
+local inlinePickerFrame = make("Frame", {
+	Size = UDim2.new(1, -2, 0, 88),
+	BackgroundColor3 = BLACK,
+	BorderSizePixel = 0,
+	Visible = false,
+	LayoutOrder = 8,
+	ZIndex = 10,
+}, combatPage)
+addCorner(inlinePickerFrame, 5)
+addStroke(inlinePickerFrame, PALETTES[1].accent, 1, "accent")
+
+local inlinePickerScroll = make("ScrollingFrame", {
+	Size = UDim2.new(1, -6, 1, -6),
+	Position = UDim2.fromOffset(3, 3),
+	BackgroundTransparency = 1,
+	BorderSizePixel = 0,
+	ScrollBarThickness = 2,
+	CanvasSize = UDim2.new(0, 0, 0, 0),
+	AutomaticCanvasSize = Enum.AutomaticSize.Y,
+	ZIndex = 11,
+}, inlinePickerFrame)
+
+make("UIListLayout", {
+	Padding = UDim.new(0, 3),
+	SortOrder = Enum.SortOrder.LayoutOrder,
+}, inlinePickerScroll)
+
+local function refreshPickerList()
+	for _, child in ipairs(inlinePickerScroll:GetChildren()) do
+		if child:IsA("TextButton") then
+			child:Destroy()
+		end
+	end
+
+	for _, plr in ipairs(Players:GetPlayers()) do
+		if plr ~= LocalPlayer and not isExcludedPlayer(plr) then
+			local isTeammate = isMarkedTeammate(plr)
+			local row = make("TextButton", {
+				Size = UDim2.new(1, -2, 0, 22),
+				BackgroundColor3 = isTeammate and PALETTES[Config.PaletteIndex].active or PALETTES[Config.PaletteIndex].panel,
+				Text = (isTeammate and "[✓] " or "[ ] ") .. plr.DisplayName,
+				TextColor3 = isTeammate and GREEN or WHITE,
+				Font = Enum.Font.Code,
+				TextSize = 9,
+				TextXAlignment = Enum.TextXAlignment.Left,
+				TextTruncate = Enum.TextTruncate.AtEnd,
+				ZIndex = 12,
+			}, inlinePickerScroll)
+			addCorner(row, 4)
+			addStroke(row, isTeammate and GREEN or PALETTES[Config.PaletteIndex].accent, 1, isTeammate and nil or "accent")
+
+			track(row.Activated:Connect(function()
+				if Config.SelectedTeammates[plr.Name] then
+					Config.SelectedTeammates[plr.Name] = nil
+				else
+					Config.SelectedTeammates[plr.Name] = true
+				end
+				Config.TeamMode = "MANUAL"
+				hadManualSinceLastAuto = true
+				enforceOpponentLockout()
+				scanTargets()
+				refreshPickerList()
+			end))
+		end
+	end
+end
+
+track(Players.PlayerAdded:Connect(function()
+	updateAutoNearbyTeammates()
+	enforceOpponentLockout()
+	if inlinePickerFrame.Visible then refreshPickerList() end
+end))
+
+track(Players.PlayerRemoving:Connect(function(plr)
+	if Config.SelectedTeammates[plr.Name] then
+		Config.SelectedTeammates[plr.Name] = nil
+	end
+	enforceOpponentLockout()
+	scanTargets()
+	if inlinePickerFrame.Visible then refreshPickerList() end
+end))
 
 local function refreshTeamModeUI()
 	teamChooseBtn.Text = " TEAM CHOOSE : " .. Config.TeamMode
@@ -1178,12 +1295,19 @@ local teamExpanded = false
 track(teamChooseBtn.Activated:Connect(function()
 	teamExpanded = not teamExpanded
 	subTeamRow.Visible = teamExpanded
+	if not teamExpanded then
+		inlinePickerFrame.Visible = false
+	end
 	refreshTeamModeUI()
 end))
 
 track(autoBtn.Activated:Connect(function()
+	local shouldReset = hadManualSinceLastAuto
 	Config.TeamMode = "AUTO"
-	pickerPanel.Visible = false
+	hadManualSinceLastAuto = false
+	inlinePickerFrame.Visible = false
+	startAutoNearbyWindow(shouldReset)
+	updateAutoNearbyTeammates()
 	refreshTeamModeUI()
 	enforceOpponentLockout()
 	scanTargets()
@@ -1191,32 +1315,79 @@ end))
 
 track(manualBtn.Activated:Connect(function()
 	Config.TeamMode = "MANUAL"
+	hadManualSinceLastAuto = true
 	refreshTeamModeUI()
 	refreshPickerList()
-	pickerPanel.Visible = true
+	inlinePickerFrame.Visible = true
 	enforceOpponentLockout()
 	scanTargets()
 end))
 
-addToggle("OPTIMISE LAG", Config.Optimised, 9, function(v)
+track(clearAutoBtn.Activated:Connect(function()
+	table.clear(Config.SelectedTeammates)
+	if inlinePickerFrame.Visible then
+		refreshPickerList()
+	end
+	scanTargets()
+end))
+
+-- ================= VISUALS TAB =================
+local visualsPage = tabPages.VISUALS
+
+addToggle(visualsPage, "SKELETON ESP", Config.SkeletonESP, 1, function(v)
+	Config.SkeletonESP = v
+	if v then
+		scanTargets()
+	else
+		hideAllSkeletons()
+	end
+end, true)
+
+addToggle(visualsPage, "ESP NAME/HP/STUDS", Config.InfoESP, 2, function(v)
+	Config.InfoESP = v
+	if v then
+		scanTargets()
+	else
+		hideAllInfoTags()
+	end
+end, true)
+
+addToggle(visualsPage, "HACKER DETECT", Config.HackerDetect, 3, function(v)
+	Config.HackerDetect = v
+end, false)
+
+addToggle(visualsPage, "AUTO REPORT HACKER", Config.AutoReportHacker, 4, function(v)
+	Config.AutoReportHacker = v
+end, false)
+
+local clearHackersBtn = addAction(visualsPage, "CLR HACKER FLAGS", 5, function()
+	table.clear(hackerFlags)
+	table.clear(motionHistory)
+end)
+
+local crosshairCycleBtn = addAction(visualsPage, "CROSSHAIR : " .. CROSSHAIR_STYLES[Config.CrosshairIndex], 6, function()
+	Config.CrosshairIndex = (Config.CrosshairIndex % #CROSSHAIR_STYLES) + 1
+	crosshairCycleBtn.Text = " CROSSHAIR : " .. CROSSHAIR_STYLES[Config.CrosshairIndex]
+	applyCrosshairVisual()
+end)
+
+addToggle(visualsPage, "COLOR CYCLE", Config.ColorCycleEnabled, 7, function(v)
+	Config.ColorCycleEnabled = v
+end, false)
+
+-- ================= SYSTEM TAB =================
+local systemPage = tabPages.SYSTEM
+
+addToggle(systemPage, "OPTIMISE LAG", Config.Optimised, 1, function(v)
 	applyOptimisation(v)
 end, false)
 
-local crosshairBtn = addAction("CROSSHAIR : " .. CROSSHAIR_STYLES[Config.CrosshairIndex], 10, function()
-	buildCrosshairPreviewCards()
-	previewModal.Visible = not previewModal.Visible
-end)
-
-local sizeBtn = addAction("PANEL SIZE : " .. PANEL_SIZE_ORDER[Config.SizeIndex], 11, nil)
+local sizeBtn = addAction(systemPage, "PANEL SIZE : " .. PANEL_SIZE_ORDER[Config.SizeIndex], 2, nil)
 track(sizeBtn.Activated:Connect(function()
 	Config.SizeIndex = (Config.SizeIndex % #PANEL_SIZE_ORDER) + 1
 	sizeBtn.Text = " PANEL SIZE : " .. PANEL_SIZE_ORDER[Config.SizeIndex]
 	applyPanelSize()
 end))
-
-addToggle("COLOR CYCLE", Config.ColorCycleEnabled, 12, function(v)
-	Config.ColorCycleEnabled = v
-end, false)
 
 local function setYTMode(enabled)
 	Config.YTMode = enabled
@@ -1230,8 +1401,6 @@ local function setYTMode(enabled)
 		hideAllInfoTags()
 		main.Visible = false
 		floating.Visible = false
-		pickerPanel.Visible = false
-		previewModal.Visible = false
 	else
 		floating.Visible = not main.Visible
 		if Config.SkeletonESP or Config.InfoESP then
@@ -1240,46 +1409,53 @@ local function setYTMode(enabled)
 	end
 end
 
-addToggle("YT MODE", Config.YTMode, 13, function(v)
+addToggle(systemPage, "YT MODE", Config.YTMode, 3, function(v)
 	setYTMode(v)
 end, false)
 
 local function resetDefaults()
 	Config.Aimbot = false
+	Config.SmoothAim = true
 	Config.SkeletonESP = false
 	Config.InfoESP = false
+	Config.HackerDetect = true
+	Config.AutoReportHacker = true
 	Config.ShowFOV = false
 	Config.FOVIndex = 2
 	Config.TargetModeIndex = 1
 	Config.YTMode = false
 	Config.TeamMode = "AUTO"
-	table.clear(Config.SelectedTeammates)
+	hadManualSinceLastAuto = false
 	Config.CrosshairIndex = 1
 	Config.SizeIndex = 1
 	Config.ColorCycleEnabled = true
+	startAutoNearbyWindow(true)
 
 	if toggleSyncers["AIMBOT SNAP"] then toggleSyncers["AIMBOT SNAP"](false) end
+	if toggleSyncers["SMOOTH AIM"] then toggleSyncers["SMOOTH AIM"](true) end
 	if toggleSyncers["FOV CIRCLE"] then toggleSyncers["FOV CIRCLE"](false) end
 	if toggleSyncers["SKELETON ESP"] then toggleSyncers["SKELETON ESP"](false) end
 	if toggleSyncers["ESP NAME/HP/STUDS"] then toggleSyncers["ESP NAME/HP/STUDS"](false) end
+	if toggleSyncers["HACKER DETECT"] then toggleSyncers["HACKER DETECT"](true) end
+	if toggleSyncers["AUTO REPORT HACKER"] then toggleSyncers["AUTO REPORT HACKER"](true) end
 	if toggleSyncers["COLOR CYCLE"] then toggleSyncers["COLOR CYCLE"](true) end
 	if toggleSyncers["YT MODE"] then toggleSyncers["YT MODE"](false) end
 
 	targetPartBtn.Text = " TARGET PART : " .. TARGET_MODES[Config.TargetModeIndex]
 	fovSizeBtn.Text = " FOV RADIUS : " .. tostring(getFOVRadius())
-	crosshairBtn.Text = " CROSSHAIR : " .. CROSSHAIR_STYLES[Config.CrosshairIndex]
+	crosshairCycleBtn.Text = " CROSSHAIR : " .. CROSSHAIR_STYLES[Config.CrosshairIndex]
 	sizeBtn.Text = " PANEL SIZE : " .. PANEL_SIZE_ORDER[Config.SizeIndex]
-	pickerPanel.Visible = false
-	previewModal.Visible = false
+	inlinePickerFrame.Visible = false
 	refreshTeamModeUI()
 	applyCrosshairVisual()
 	updateFOVCircle()
 	hideAllSkeletons()
 	hideAllInfoTags()
 	applyPanelSize()
+	updateAutoNearbyTeammates()
 end
 
-addAction("RESET DEFAULTS", 14, resetDefaults)
+addAction(systemPage, "RESET DEFAULTS", 4, resetDefaults)
 
 local function cleanup()
 	pcall(function()
@@ -1292,12 +1468,11 @@ local function cleanup()
 	pcall(function() gui:Destroy() end)
 end
 
-addAction("UNLOAD HUD", 15, cleanup)
+addAction(systemPage, "UNLOAD HUD", 5, cleanup)
 
+-- Minimize / Open / Close wiring
 track(minBtn.Activated:Connect(function()
 	main.Visible = false
-	pickerPanel.Visible = false
-	previewModal.Visible = false
 	if not Config.YTMode then
 		floating.Visible = true
 	end
@@ -1307,11 +1482,13 @@ track(floating.Activated:Connect(function()
 	if not Config.YTMode then
 		main.Visible = true
 		floating.Visible = false
+		clampToViewport(main, main.Position.X.Offset, main.Position.Y.Offset)
 	end
 end))
 
 track(closeBtn.Activated:Connect(cleanup))
 
+-- 3-finger swipe to restore from YT Mode
 track(UserInputService.TouchStarted:Connect(function(input)
 	activeTouches[input] = true
 	swipeStartPositions[input] = input.Position
@@ -1336,22 +1513,24 @@ track(UserInputService.TouchEnded:Connect(function(input)
 			setYTMode(false)
 			main.Visible = true
 			floating.Visible = false
+			clampToViewport(main, main.Position.X.Offset, main.Position.Y.Offset)
 		end
 		swipeThreePlusReached = false
 	end
 end))
 
+-- Dragging with viewport clamping
 local dragging = false
 local dragInput = nil
 local dragStart = Vector3.zero
-local dragStartPos = main.Position
+local dragStartOffset = Vector2.zero
 
 track(header.InputBegan:Connect(function(input)
 	if input.UserInputType == Enum.UserInputType.MouseButton1
 		or input.UserInputType == Enum.UserInputType.Touch then
 		dragging = true
 		dragStart = input.Position
-		dragStartPos = main.Position
+		dragStartOffset = Vector2.new(main.Position.X.Offset, main.Position.Y.Offset)
 		input.Changed:Connect(function()
 			if input.UserInputState == Enum.UserInputState.End then
 				dragging = false
@@ -1370,15 +1549,11 @@ end))
 track(UserInputService.InputChanged:Connect(function(input)
 	if dragging and input == dragInput then
 		local delta = input.Position - dragStart
-		main.Position = UDim2.new(
-			dragStartPos.X.Scale,
-			dragStartPos.X.Offset + delta.X,
-			dragStartPos.Y.Scale,
-			dragStartPos.Y.Offset + delta.Y
-		)
+		clampToViewport(main, dragStartOffset.X + delta.X, dragStartOffset.Y + delta.Y)
 	end
 end))
 
+-- Smooth 5-second color theme shift
 local function applyPaletteColors(accentCol, panelCol)
 	for _, item in ipairs(styledStrokes) do
 		if item.stroke and item.stroke.Parent and item.role == "accent" then
@@ -1402,9 +1577,9 @@ local function applyPaletteColors(accentCol, panelCol)
 end
 
 task.spawn(function()
-	while gui.Parent do
+	while gui and gui.Parent do
 		task.wait(5)
-		if not gui.Parent then break end
+		if not gui or not gui.Parent then break end
 		if Config.ColorCycleEnabled then
 			Config.PaletteIndex = (Config.PaletteIndex % #PALETTES) + 1
 			local p = PALETTES[Config.PaletteIndex]
@@ -1429,10 +1604,13 @@ task.spawn(function()
 				end
 			end
 			applyPaletteColors(p.accent, p.panel)
-			crosshairBtn.Text = " CROSSHAIR : " .. CROSSHAIR_STYLES[Config.CrosshairIndex]
+			selectTab(Config.ActiveTab)
+			refreshTeamModeUI()
 		end
 	end
 end)
+
+updateAutoNearbyTeammates()
 
 local fpsAccum = 0
 local fpsFrames = 0
@@ -1449,12 +1627,15 @@ RunService:BindToRenderStep("CyberVEX_MobileStep", Enum.RenderPriority.Camera.Va
 		fpsFrames = 0
 	end
 
+	pcall(updateAutoNearbyTeammates)
+
 	if enforceOpponentLockout() then
 		return
 	end
 
 	local now = os.clock()
-	if (Config.Aimbot or Config.SkeletonESP or Config.InfoESP) and (now - lastScan >= 0.35) then
+	local scanInterval = Config.Optimised and 0.5 or 0.35
+	if (Config.Aimbot or Config.SkeletonESP or Config.InfoESP) and (now - lastScan >= scanInterval) then
 		lastScan = now
 		pcall(scanTargets)
 	end
@@ -1462,7 +1643,13 @@ RunService:BindToRenderStep("CyberVEX_MobileStep", Enum.RenderPriority.Camera.Va
 	if Config.Aimbot then
 		local ok, target = pcall(getClosestTarget)
 		if ok and target then
-			Camera.CFrame = CFrame.lookAt(Camera.CFrame.Position, target.Position)
+			local desired = CFrame.lookAt(Camera.CFrame.Position, target.Position)
+			if Config.SmoothAim then
+				local alpha = math.clamp(dt * 18, 0.05, 1)
+				Camera.CFrame = Camera.CFrame:Lerp(desired, alpha)
+			else
+				Camera.CFrame = desired
+			end
 		end
 	end
 
@@ -1470,4 +1657,4 @@ RunService:BindToRenderStep("CyberVEX_MobileStep", Enum.RenderPriority.Camera.Va
 	pcall(renderInfoESP)
 end)
 
-print("[CyberVEX] Direct script loaded successfully.")
+print("[CyberVEX] Redesigned tabbed HUD loaded successfully.")
