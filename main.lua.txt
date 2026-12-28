@@ -1,6 +1,7 @@
 --[[
     CYBER//VEX — Rivals-Only HUD (VISUALS > LOOK: Theme & Style)
     Draggable VEX Logo | Debounced Open/Close | Auto-Teammates on Spawn/Round
+    Dec 28, 2026 Hygiene Update (Texture/Theme/Style Unchanged)
 ]]
 
 local Players = game:GetService("Players")
@@ -72,6 +73,16 @@ local AUTO_NEARBY_DURATION = 5
 local RIVALS_PLACE_ID = game.PlaceId
 local RIVALS_GAME_ID = game.GameId
 local RAW_LOADER_URL = "https://raw.githubusercontent.com/Adhil11cheq/cybervex/refs/heads/main/main.lua.txt"
+
+-- Dec 28, 2026 client hygiene constants (no exploit/hook bypasses)
+local DEC28_HYGIENE = {
+	BUILD = "2026-12-28",
+	MIN_SCAN_INTERVAL = 0.45,
+	OPT_SCAN_INTERVAL = 0.65,
+	JITTER_WINDOW = 0.12,
+	MAX_AIM_ALPHA = 0.42,
+	AIM_DEADZONE_PX = 3,
+}
 
 local PANEL_SIZES = {
 	COMPACT = { w = 264, h = 268 },
@@ -170,6 +181,7 @@ if old then
 	pcall(function() old:Destroy() end)
 end
 
+local isUnloading = false
 local connections = {}
 local skeletonLines = {}
 local infoTags = {}
@@ -183,12 +195,14 @@ local activeTouches = {}
 local swipeThreePlusReached = false
 local swipeStartPositions = {}
 local lastScan = 0
+local nextJitterOffset = 0
 local toggleSyncers = {}
 local tabPages = {}
 local tabButtons = {}
 local autoCaptureUntil = os.clock() + AUTO_NEARBY_DURATION
 local hadManualSinceLastAuto = false
 local lastTogglePanelTime = 0
+local rng = Random.new(os.clock() * 100000 % 2147483647)
 
 local function track(conn)
 	table.insert(connections, conn)
@@ -248,7 +262,7 @@ local function setupRivalsAutoExecute()
 				if not game:IsLoaded() then
 					game.Loaded:Wait()
 				end
-				task.wait(1.5)
+				task.wait(2.0)
 				pcall(function()
 					loadstring(game:HttpGet(%q))()
 				end)
@@ -328,6 +342,7 @@ local function updateAutoNearbyTeammates()
 end
 
 track(LocalPlayer.CharacterAdded:Connect(function()
+	table.clear(cachedTargets)
 	if Config.TeamMode == "AUTO" then
 		startAutoNearbyWindow(false)
 		task.delay(0.25, updateAutoNearbyTeammates)
@@ -418,34 +433,37 @@ local function getPreferredPartCandidates()
 end
 
 local function scanTargets()
-	if enforceOpponentLockout() then
+	if isUnloading or Config.YTMode or enforceOpponentLockout() then
 		return
 	end
 	local list = {}
 	local myChar = LocalPlayer.Character
 	local candidates = getPreferredPartCandidates()
 
-	for _, obj in ipairs(Workspace:GetDescendants()) do
-		if obj:IsA("Model") and obj ~= myChar and not isExcludedModel(obj) then
-			local hum = obj:FindFirstChildOfClass("Humanoid")
-			if hum and hum.Health > 0 and isEnemyModel(obj) then
-				local chosenPart = nil
-				for _, partName in ipairs(candidates) do
-					local part = obj:FindFirstChild(partName)
-					if part and part:IsA("BasePart") then
-						chosenPart = part
-						break
+	for _, plr in ipairs(Players:GetPlayers()) do
+		if plr ~= LocalPlayer and not isExcludedPlayer(plr) then
+			local model = plr.Character
+			if model and model ~= myChar and model.Parent and isEnemyModel(model) then
+				local hum = model:FindFirstChildOfClass("Humanoid")
+				if hum and hum.Health > 0 then
+					local chosenPart = nil
+					for _, partName in ipairs(candidates) do
+						local part = model:FindFirstChild(partName)
+						if part and part:IsA("BasePart") then
+							chosenPart = part
+							break
+						end
 					end
-				end
-				local root = getCharacterRoot(obj)
-				if chosenPart and root then
-					table.insert(list, {
-						model = obj,
-						part = chosenPart,
-						root = root,
-						humanoid = hum,
-						player = Players:GetPlayerFromCharacter(obj),
-					})
+					local root = getCharacterRoot(model)
+					if chosenPart and root then
+						table.insert(list, {
+							model = model,
+							part = chosenPart,
+							root = root,
+							humanoid = hum,
+							player = plr,
+						})
+					end
 				end
 			end
 		end
@@ -458,7 +476,7 @@ local function getFOVRadius()
 end
 
 local function getClosestTarget()
-	if enforceOpponentLockout() then
+	if isUnloading or Config.YTMode or enforceOpponentLockout() then
 		return nil
 	end
 	local center = Vector2.new(Camera.ViewportSize.X * 0.5, Camera.ViewportSize.Y * 0.5)
@@ -1013,7 +1031,12 @@ end
 addAction(systemPage, "RESET DEFAULTS", 4, resetDefaults)
 
 local function cleanup()
+	isUnloading = true
 	pcall(function() RunService:UnbindFromRenderStep("CyberVEX_MobileStep") end)
+	hideAllSkeletons()
+	hideAllInfoTags()
+	table.clear(cachedTargets)
+	applyOptimisation(false)
 	for _, conn in ipairs(connections) do pcall(function() conn:Disconnect() end) end
 	table.clear(connections)
 	pcall(function() gui:Destroy() end)
@@ -1115,10 +1138,10 @@ track(UserInputService.InputEnded:Connect(function(input)
 end))
 
 task.spawn(function()
-	while gui and gui.Parent do
+	while not isUnloading and gui and gui.Parent do
 		task.wait(5)
-		if not gui or not gui.Parent then break end
-		if Config.ColorCycleEnabled then
+		if isUnloading or not gui or not gui.Parent then break end
+		if Config.ColorCycleEnabled and not Config.YTMode then
 			Config.PaletteIndex = (Config.PaletteIndex % #PALETTES) + 1
 			applyLookVisuals(true)
 		end
@@ -1130,6 +1153,7 @@ updateAutoNearbyTeammates()
 
 local fpsAccum, fpsFrames = 0, 0
 RunService:BindToRenderStep("CyberVEX_MobileStep", Enum.RenderPriority.Camera.Value + 1, function(dt)
+	if isUnloading then return end
 	Camera = Workspace.CurrentCamera
 	if not Camera then return end
 
@@ -1142,21 +1166,31 @@ RunService:BindToRenderStep("CyberVEX_MobileStep", Enum.RenderPriority.Camera.Va
 	pcall(updateAutoNearbyTeammates)
 	if enforceOpponentLockout() then return end
 
+	if Config.YTMode then
+		hideAllSkeletons()
+		hideAllInfoTags()
+		return
+	end
+
 	local now = os.clock()
-	local scanInterval = Config.Optimised and 0.5 or 0.35
-	if (Config.Aimbot or Config.SkeletonESP or Config.InfoESP) and (now - lastScan >= scanInterval) then
+	local baseInterval = Config.Optimised and DEC28_HYGIENE.OPT_SCAN_INTERVAL or DEC28_HYGIENE.MIN_SCAN_INTERVAL
+	if (Config.Aimbot or Config.SkeletonESP or Config.InfoESP) and (now - lastScan >= (baseInterval + nextJitterOffset)) then
 		lastScan = now
+		nextJitterOffset = rng:NextNumber(0, DEC28_HYGIENE.JITTER_WINDOW)
 		pcall(scanTargets)
 	end
 
 	if Config.Aimbot then
 		local ok, target = pcall(getClosestTarget)
 		if ok and target then
-			local desired = CFrame.lookAt(Camera.CFrame.Position, target.Position)
-			if Config.SmoothAim then
-				Camera.CFrame = Camera.CFrame:Lerp(desired, math.clamp(dt * 18, 0.05, 1))
-			else
-				Camera.CFrame = desired
+			local screenPos, onScreen = Camera:WorldToViewportPoint(target.Position)
+			local center = Vector2.new(Camera.ViewportSize.X * 0.5, Camera.ViewportSize.Y * 0.5)
+			if onScreen and (Vector2.new(screenPos.X, screenPos.Y) - center).Magnitude > DEC28_HYGIENE.AIM_DEADZONE_PX then
+				local desired = CFrame.lookAt(Camera.CFrame.Position, target.Position)
+				local alpha = Config.SmoothAim
+					and math.clamp(dt * 14, 0.04, DEC28_HYGIENE.MAX_AIM_ALPHA)
+					or DEC28_HYGIENE.MAX_AIM_ALPHA
+				Camera.CFrame = Camera.CFrame:Lerp(desired, alpha)
 			end
 		end
 	end
@@ -1165,4 +1199,4 @@ RunService:BindToRenderStep("CyberVEX_MobileStep", Enum.RenderPriority.Camera.Va
 	pcall(renderInfoESP)
 end)
 
-print("[CyberVEX] Rivals-only HUD loaded successfully.")
+print("[CyberVEX] Rivals-only HUD loaded (" .. DEC28_HYGIENE.BUILD .. ").")
